@@ -2,8 +2,8 @@ use eframe::egui::*;
 use serde_json::json;
 
 use super::{
-    Appearance, BORDER, INK, MUTED, OPENAI_MODELS, PINK, Panel, TabSide, UpdateResult, UpdateState,
-    VERSION, rgb, text_on,
+    Appearance, BORDER, INK, MUTED, OPENAI_MODELS, PINK, Panel, ReplyTone, TabSide, UpdateResult,
+    UpdateState, VERSION, rgb, text_on,
 };
 
 const CARD: Color32 = Color32::from_rgb(44, 34, 51);
@@ -100,6 +100,42 @@ fn heading(ui: &mut Ui, text: &str) {
 
 fn hint(ui: &mut Ui, text: &str) {
     ui.add(Label::new(RichText::new(text).size(11.5).color(MUTED)).wrap());
+}
+
+fn reply_tone_card(ui: &mut Ui, tone: &mut ReplyTone) {
+    card(ui, |ui| {
+        heading(ui, "Ton de mes messages");
+        segments(
+            ui,
+            tone,
+            [
+                ("Abrégé", ReplyTone::Short),
+                ("Naturel", ReplyTone::Natural),
+                ("Familier", ReplyTone::Casual),
+                ("Soutenu", ReplyTone::Formal),
+            ],
+        );
+        let (detail, sample) = match tone {
+            ReplyTone::Short => (
+                "Abréviations courantes, sans point final ajouté.",
+                "thx, see you later",
+            ),
+            ReplyTone::Natural => (
+                "Anglais de conversation, sans point final ajouté.",
+                "Thanks, see you later",
+            ),
+            ReplyTone::Casual => (
+                "Ton détendu, sans point final ajouté.",
+                "Cheers, catch you later",
+            ),
+            ReplyTone::Formal => (
+                "Formulations courtoises et ponctuation standard.",
+                "Thank you. I will see you later.",
+            ),
+        };
+        hint(ui, detail);
+        ui.label(RichText::new(sample).size(13.0).italics().color(PINK));
+    });
 }
 
 #[derive(Default)]
@@ -376,6 +412,8 @@ impl Panel {
                                 update_action = updates_card(ui, &self.updates, &self.update_error);
                             }
                             Page::Translation => {
+                                reply_tone_card(ui, &mut form.reply_tone);
+                                ui.add_space(5.0);
                                 card(ui, |ui| {
                                     heading(ui, "Moteur de traduction");
                                     ui.add_space(2.0);
@@ -481,7 +519,7 @@ impl Panel {
                                 "api_key": self.api_key, "forget_key": self.forget_key,
                                 "cloud_backlog": form.cloud_backlog, "tabs_side": form.tabs_side,
                                 "local_unread_flash": form.local_unread_flash,
-                                "appearance": form.appearance});
+                                "appearance": form.appearance, "reply_tone": form.reply_tone});
             self.settings_error.clear();
             self.saving_settings = self.send(command);
             if !self.saving_settings {

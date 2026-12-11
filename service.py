@@ -13,7 +13,8 @@ import windows as win
 from cache_traduction import TranslationCache
 from fournisseurs import OpenAIError, Settings, translate_openai
 from memoire_jeu import GameMemory
-from messages_jeu import is_roll_command, outgoing, translated_roll, with_sprites
+from messages_jeu import (is_roll_command, outgoing, preserve_reply_punctuation, style_local_reply,
+                          translated_roll, with_sprites)
 from mises_a_jour import Updater
 from moteur import Translator, compact
 from reponse import Reply
@@ -294,6 +295,12 @@ class Service:
             return translate_openai(settings, text, direction)
         return engine.translate(text, direction)
 
+    def translate_reply(self, text, settings):
+        translated = self.translate(text, "fr-en", settings, self.engine)
+        if settings.provider == "local":
+            translated = style_local_reply(translated, settings.reply_tone)
+        return preserve_reply_punctuation(text, translated, settings.reply_tone)
+
     def cache_warning(self):
         if not self.cache_problem:
             self.cache_problem = True
@@ -553,7 +560,7 @@ class Service:
                 emit("failed", text="Envoie la commande avec Entrée pour lancer les dés.")
             return
         self.job(lambda: ("reply", destination,
-                          outgoing(text, lambda phrase: self.translate(phrase, "fr-en", settings, self.engine)),
+                          outgoing(text, lambda phrase: self.translate_reply(phrase, settings)),
                           reply, ""))
 
     def finish_job(self, result):

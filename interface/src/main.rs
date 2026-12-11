@@ -136,6 +136,18 @@ struct Settings {
     local_unread_flash: bool,
     #[serde(default)]
     appearance: Appearance,
+    #[serde(default)]
+    reply_tone: ReplyTone,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ReplyTone {
+    Short,
+    #[default]
+    Natural,
+    Casual,
+    Formal,
 }
 
 #[derive(Clone, Deserialize, serde::Serialize)]
@@ -220,6 +232,7 @@ impl Default for Settings {
             tabs_side: TabSide::Right,
             local_unread_flash: local_flash_default(),
             appearance: Appearance::default(),
+            reply_tone: ReplyTone::default(),
         }
     }
 }
