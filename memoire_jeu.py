@@ -26,6 +26,7 @@ OBJECT_STRING = struct.Struct("<QQi")
 RECT_LAYOUT = struct.Struct("<14f")
 FIELDS = struct.Struct("<QQQiI")
 LOCAL_CHANNEL = "room-local"
+COMMAND_KINDS = {1: "emote", 2: "roll"}
 
 
 class LayoutError(RuntimeError):
@@ -40,6 +41,7 @@ class Message:
     time: str
     rectangle: Rect | None
     sender: str = ""
+    kind: str = "chat"
 
     @property
     def provisional(self):
@@ -346,10 +348,13 @@ class GameMemory:
             key = (external_id,) if external_id else (msg, body)
             rect = self.screen_rect(node, frame, cache) if frame else None
             author = self.string(nick) or ""
+            # Message._commandEnum in this client identifies /me (1) and /roll (2).
+            command = struct.unpack_from("<i", raw, 0x40)[0]
+            kind = COMMAND_KINDS.get(command, "chat")
             # The object can be recycled or receive its message ID while we read its strings.
             if self.read(msg + 0x28, 16) != raw[:16] or self.pointer(msg + 0xF0) != POINTER.unpack_from(raw, 0xC8)[0]:
                 continue
-            messages.append(Message(key, author, text, timestamp.strip(), rect, sender))
+            messages.append(Message(key, author, text, timestamp.strip(), rect, sender, kind))
         return tuple(messages)
 
     def conversations(self, frame):

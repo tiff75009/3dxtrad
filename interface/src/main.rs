@@ -42,6 +42,8 @@ const MUTED: Color32 = Color32::from_rgb(194, 173, 198);
 const PINK: Color32 = Color32::from_rgb(244, 180, 218);
 const MINT: Color32 = Color32::from_rgb(145, 244, 209);
 const AMBER: Color32 = Color32::from_rgb(255, 190, 123);
+const EMOTE_INK: Color32 = Color32::from_rgb(219, 171, 255);
+const ROLL_INK: Color32 = Color32::from_rgb(255, 224, 112);
 const SURFACE: Color32 = Color32::from_rgb(47, 36, 55);
 const BORDER: Color32 = Color32::from_rgb(90, 67, 96);
 const PADDING: i8 = 12;
@@ -70,6 +72,23 @@ struct Message {
     incoming: bool,
     #[serde(default)]
     translation: Option<String>,
+    #[serde(default)]
+    kind: MessageKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum MessageKind {
+    #[default]
+    Chat,
+    Emote,
+    Roll,
+}
+
+impl Message {
+    fn can_translate(&self) -> bool {
+        self.incoming && self.kind != MessageKind::Roll && self.translation.is_none()
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -596,6 +615,7 @@ impl Panel {
                     text: original.into(),
                     incoming,
                     translation: (incoming && index < 3).then(|| translation.into()),
+                    kind: MessageKind::Chat,
                 });
             }
             panel.tabs.push(ChatTab {
@@ -630,6 +650,7 @@ impl Panel {
                     text: "I'm at the bar.".into(),
                     incoming: true,
                     translation: Some("Je suis au bar.".into()),
+                    kind: MessageKind::Chat,
                 }],
             });
             panel
@@ -1188,20 +1209,36 @@ impl Panel {
                     let layout = Layout::top_down(if leading { Align::Min } else { Align::Max });
                     let row = ui.allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
                         ui.horizontal(|ui| {
-                            let heading = if leading && !message.author.is_empty() {
+                            let heading = if message.kind == MessageKind::Chat
+                                && leading
+                                && !message.author.is_empty()
+                            {
                                 format!("{}  {}", message.author, message.time)
                             } else {
                                 message.time.clone()
                             };
                             let translation = message.translation.as_ref();
-                            let fill = rgb(if leading {
-                                appearance.incoming
-                            } else {
-                                appearance.outgoing
-                            });
-                            let ink = text_on(fill);
+                            let (fill, ink) = match message.kind {
+                                MessageKind::Chat => {
+                                    let fill = rgb(if leading {
+                                        appearance.incoming
+                                    } else {
+                                        appearance.outgoing
+                                    });
+                                    (fill, text_on(fill))
+                                }
+                                MessageKind::Emote => (Color32::from_rgb(52, 33, 67), EMOTE_INK),
+                                MessageKind::Roll => (Color32::from_rgb(58, 46, 28), ROLL_INK),
+                            };
                             let meta = fill.lerp_to_gamma(ink, 0.78);
-                            let body = self.render_emoji(translation.unwrap_or(&message.text));
+                            let translated = translation.unwrap_or(&message.text);
+                            let body = self.render_emoji(&if message.kind != MessageKind::Chat
+                                && !message.author.is_empty()
+                            {
+                                format!("{} {}", message.author, translated)
+                            } else {
+                                translated.to_owned()
+                            });
                             let body_font = FontId::proportional(14.0);
                             let meta_font = FontId::proportional(10.5);
                             let bubble_width = ui.fonts_mut(|fonts| {
@@ -1252,8 +1289,7 @@ impl Panel {
                                         },
                                     );
                                 });
-                            if message.incoming
-                                && translation.is_none()
+                            if message.can_translate()
                                 && translate_icon(ui, queued.contains(&message.id)).clicked()
                             {
                                 clicked = Some(message.id.clone());
@@ -1527,6 +1563,14 @@ impl eframe::App for Panel {
         [0.0; 4]
     }
 
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+
+    fn auto_save_interval(&self) -> Duration {
+        Duration::from_secs(2)
+    }
+
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         if let Some(bridge) = &self.bridge {
             let events: Vec<_> = bridge.events.try_iter().collect();
@@ -1744,11 +1788,7 @@ impl eframe::App for Panel {
                     let remaining: Vec<_> = self
                         .messages
                         .iter()
-                        .filter(|message| {
-                            message.incoming
-                                && message.translation.is_none()
-                                && !queued.contains(&message.id)
-                        })
+                        .filter(|message| message.can_translate() && !queued.contains(&message.id))
                         .map(|message| message.id.clone())
                         .collect();
                     let label = if remaining.is_empty() && !queued.is_empty() {
@@ -2051,6 +2091,11 @@ fn main() -> eframe::Result {
         TITLE,
         eframe::NativeOptions {
             viewport,
+            persist_window: !demo,
+            persistence_path: (!demo)
+                .then(|| std::env::var_os("LOCALAPPDATA"))
+                .flatten()
+                .map(|path| PathBuf::from(path).join("RommIA/Traducteur 3DXChat/fenetre.ron")),
             ..Default::default()
         },
         Box::new(move |cc| Ok(Box::new(Panel::new(cc, &folder, demo)))),

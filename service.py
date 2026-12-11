@@ -13,7 +13,7 @@ import windows as win
 from cache_traduction import TranslationCache
 from fournisseurs import OpenAIError, Settings, translate_openai
 from memoire_jeu import GameMemory
-from messages_jeu import outgoing, with_sprites
+from messages_jeu import outgoing, translated_roll, with_sprites
 from mises_a_jour import check_update, download_update
 from moteur import Translator, compact
 from reponse import Reply
@@ -67,7 +67,8 @@ def merge_history(history, snapshot):
     for msg in snapshot:
         if msg.key in known:
             previous = known[msg.key]
-            if (msg.text, msg.author, msg.time, msg.sender) != (previous.text, previous.author, previous.time, previous.sender):
+            if (msg.text, msg.author, msg.time, msg.sender, msg.kind) != (
+                    previous.text, previous.author, previous.time, previous.sender, previous.kind):
                 updated[msg.key] = msg
             if pending:
                 before.setdefault(msg.key, []).extend(pending)
@@ -230,20 +231,20 @@ class Service:
             tab.history = merge_history(tab.history, chat.messages)
             if tab.history is old_history:
                 continue
-            known = {msg.key: msg.text for msg in old_history}
+            known = {msg.key: (msg.text, msg.kind) for msg in old_history}
             current_keys = {msg.key for msg in tab.history}
             for removed in known.keys() - current_keys:
                 tab.translated.pop(removed, None)
                 tab.failures.pop(removed, None)
                 tab.requested.discard(removed)
                 tab.seen.discard(removed)
-            new = [msg for msg in tab.history if known.get(msg.key) != msg.text]
+            new = [msg for msg in tab.history if known.get(msg.key) != (msg.text, msg.kind)]
             for msg in new:
                 tab.translated.pop(msg.key, None)
                 tab.failures.pop(msg.key, None)
                 tab.seen.discard(msg.key)
             try:
-                cached = self.cache.load(chat.key[1], new)
+                cached = self.cache.load(chat.key[1], [msg for msg in new if msg.kind != "roll"])
                 tab.translated.update(cached)
                 tab.seen.update(cached)
             except (OSError, sqlite3.Error):
@@ -272,10 +273,11 @@ class Service:
             unseen = []
             if key in self.live_tabs and key in self.open_keys:
                 unread = [msg for msg in tab.history
-                          if incoming(msg, tab.conversation, self.own_id) and msg.key not in tab.seen]
+                          if msg.kind != "roll" and incoming(msg, tab.conversation, self.own_id)
+                          and msg.key not in tab.seen]
                 unseen = unread[-batch_size:]
             if not unseen:
-                unseen = [msg for msg in tab.history if msg.key in tab.requested][-batch_size:]
+                unseen = [msg for msg in tab.history if msg.kind != "roll" and msg.key in tab.requested][-batch_size:]
             if not unseen:
                 continue
             self.live_running = True
@@ -329,7 +331,7 @@ class Service:
         view = (active, self.hwnd, self.live_blocked, self.own_id, tuple(
             (key, tab.conversation.name, key in self.live_tabs, tab.live_error,
              frozenset(tab.requested | tab.in_flight),
-             tuple((msg.key, msg.author, msg.time, msg.sender, msg.text, tab.translated.get(msg.key))
+             tuple((msg.key, msg.author, msg.time, msg.sender, msg.text, msg.kind, tab.translated.get(msg.key))
                    for msg in tab.history))
             for key, tab in self.tabs.items()
         ))
@@ -340,8 +342,8 @@ class Service:
             {"key": key, "name": tab.conversation.name, "local": tab.conversation.local,
              "live": key in self.live_tabs, "live_error": tab.live_error,
              "translating": sorted(identifier(msg_key) for msg_key in tab.requested | tab.in_flight),
-             "messages": [{"id": identifier(msg.key), "author": msg.author, "text": msg.text,
-                           "translation": tab.translated.get(msg.key),
+             "messages": [{"id": identifier(msg.key), "author": msg.author, "text": msg.text, "kind": msg.kind,
+                           "translation": translated_roll(msg.text) if msg.kind == "roll" else tab.translated.get(msg.key),
                            "time": msg.time, "incoming": incoming(msg, tab.conversation, self.own_id)}
                           for msg in tab.history]}
             for key, tab in self.tabs.items()
@@ -462,7 +464,7 @@ class Service:
                 return
             selected = {value for value in ids if isinstance(value, str)}
             for msg in tab.history:
-                if (identifier(msg.key) in selected and incoming(msg, tab.conversation, self.own_id)
+                if (msg.kind != "roll" and identifier(msg.key) in selected and incoming(msg, tab.conversation, self.own_id)
                         and msg.key not in tab.translated and msg.key not in tab.requested):
                     tab.failures.pop(msg.key, None)
                     tab.requested.add(msg.key)
@@ -517,6 +519,10 @@ class Service:
             if not msg:
                 emit("failed", text="Ce message n’est plus disponible.")
                 return
+            if msg.kind == "roll":
+                emit("translation", key=key, text=translated_roll(msg.text) or msg.text,
+                     original=msg.text, language="FR", id=identifier(msg.key))
+                return
             if cached := tab.translated.get(msg.key):
                 emit("translation", key=key, text=cached, original=msg.text, language="FR",
                      id=identifier(msg.key))
@@ -553,9 +559,9 @@ class Service:
             tab.in_flight.clear()
             if (self.tabs.get(key) or self.live_tabs.get(key)) is tab and token == tab.token:
                 translations = []
-                current = {msg.key: msg.text for msg in tab.history}
+                current = {msg.key: (msg.text, msg.kind) for msg in tab.history}
                 for msg, translated, error in outcomes:
-                    if current.get(msg.key) != msg.text:
+                    if current.get(msg.key) != (msg.text, msg.kind):
                         continue
                     if error is None:
                         tab.seen.add(msg.key)

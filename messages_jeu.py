@@ -4,6 +4,12 @@ from moteur import compact
 
 
 SPRITE = re.compile(r'<sprite name="[A-Za-z0-9_-]{1,120}">')
+ROLL = re.compile(r"rolls out\s+([0-9]+)\s+of\s+([0-9]+)[.!]?", re.IGNORECASE)
+
+
+def translated_roll(text):
+    match = ROLL.fullmatch(text.strip())
+    return f"obtient {match[1]} sur {match[2]}" if match else None
 
 
 def with_sprites(text, translate):
