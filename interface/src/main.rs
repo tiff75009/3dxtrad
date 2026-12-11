@@ -1,11 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod langue;
 mod molette;
 mod reglages;
 mod resize;
 mod saisie;
 
 use eframe::egui::*;
+use langue::Language;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -63,6 +65,13 @@ const OPENAI_MODELS: &[(&str, &str)] = &[
 ];
 
 #[derive(Clone, Deserialize)]
+struct QuotedMessage {
+    author: String,
+    time: String,
+    text: String,
+}
+
+#[derive(Clone, Deserialize)]
 struct Message {
     id: String,
     author: String,
@@ -74,6 +83,10 @@ struct Message {
     translation: Option<String>,
     #[serde(default)]
     kind: MessageKind,
+    #[serde(default)]
+    quote: Option<QuotedMessage>,
+    #[serde(default)]
+    quotable: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -91,8 +104,20 @@ impl Message {
     }
 }
 
-fn profile_menu(response: &Response, panel: Rect) -> bool {
-    let width = 126.0;
+#[derive(Clone, Copy)]
+enum ChatMenuAction {
+    Quote,
+    Profile,
+}
+
+fn chat_menu(
+    response: &Response,
+    panel: Rect,
+    can_quote: bool,
+    can_profile: bool,
+    language: Language,
+) -> Option<ChatMenuAction> {
+    let width = 154.0;
     let anchor = pos2(
         response.rect.left().clamp(
             panel.left() + 6.0,
@@ -104,13 +129,20 @@ fn profile_menu(response: &Response, panel: Rect) -> bool {
         .anchor(anchor)
         .width(width)
         .show(|ui| {
-            let selected = ui.button("Voir le profil").clicked();
-            if selected {
+            let selected = if can_quote && ui.button(language.text("Répondre en citant")).clicked()
+            {
+                Some(ChatMenuAction::Quote)
+            } else if can_profile && ui.button(language.text("Voir le profil")).clicked() {
+                Some(ChatMenuAction::Profile)
+            } else {
+                None
+            };
+            if selected.is_some() {
                 ui.close();
             }
             selected
         })
-        .is_some_and(|menu| menu.inner)
+        .and_then(|menu| menu.inner)
 }
 
 #[derive(Clone, Deserialize)]
@@ -137,6 +169,8 @@ struct ChatTab {
     name: String,
     #[serde(default)]
     local: bool,
+    #[serde(default)]
+    partner_language: Option<Language>,
     live: bool,
     #[serde(default)]
     live_error: String,
@@ -171,6 +205,14 @@ struct Settings {
     appearance: Appearance,
     #[serde(default)]
     reply_tone: ReplyTone,
+    #[serde(default)]
+    language: Language,
+    #[serde(default = "default_partner_language")]
+    partner_language: Language,
+}
+
+fn default_partner_language() -> Language {
+    Language::En
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
@@ -266,6 +308,8 @@ impl Default for Settings {
             local_unread_flash: local_flash_default(),
             appearance: Appearance::default(),
             reply_tone: ReplyTone::default(),
+            language: Language::Fr,
+            partner_language: default_partner_language(),
         }
     }
 }
@@ -404,12 +448,56 @@ impl Drop for Bridge {
 struct SentDraft {
     french: String,
     emojis: Vec<GameEmoji>,
+    quote: Option<Message>,
 }
 
 #[derive(Clone, Copy)]
 struct RowLayout {
     width: f32,
     height: f32,
+}
+
+fn message_quote(ui: &mut Ui, author: &str, time: &str, text: &str, fill: Color32, ink: Color32) {
+    let accent = fill.lerp_to_gamma(ink, 0.60).lerp_to_gamma(AMBER, 0.30);
+    let quote_fill = fill.lerp_to_gamma(ink, 0.09);
+    let width = ui.available_width();
+    let quote = Frame::new()
+        .fill(quote_fill)
+        .corner_radius(6)
+        .inner_margin(Margin {
+            left: 9,
+            right: 7,
+            top: 4,
+            bottom: 5,
+        })
+        .show(ui, |ui| {
+            ui.set_min_width((width - 16.0).max(0.0));
+            ui.spacing_mut().item_spacing.y = 1.0;
+            let heading = if time.is_empty() {
+                author.to_owned()
+            } else {
+                format!("{author}  {time}")
+            };
+            ui.add(Label::new(RichText::new(heading).size(10.5).strong().color(accent)).truncate());
+            ui.add(
+                Label::new(
+                    RichText::new(text)
+                        .size(12.0)
+                        .italics()
+                        .color(text_on(quote_fill)),
+                )
+                .truncate(),
+            )
+            .on_hover_text(text);
+        });
+    let rect = quote.response.rect;
+    ui.painter().line_segment(
+        [
+            rect.left_top() + vec2(3.0, 5.0),
+            rect.left_bottom() + vec2(3.0, -5.0),
+        ],
+        Stroke::new(2.0_f32, accent),
+    );
 }
 
 #[derive(Clone, Deserialize)]
@@ -476,6 +564,7 @@ struct Panel {
     uncertain: HashMap<String, Vec<SentDraft>>,
     drafts: HashMap<String, String>,
     emoji_drafts: HashMap<String, Vec<GameEmoji>>,
+    quote_drafts: HashMap<String, Message>,
     emojis: Vec<GameEmoji>,
     emoji_open: bool,
     emoji_query: String,
@@ -520,6 +609,45 @@ fn button(
     .on_hover_text(tooltip)
 }
 
+fn translate_icon(ui: &mut Ui, queued: bool, language: Language) -> Response {
+    let label = if queued {
+        language.text("Traduction en cours…")
+    } else {
+        language.text("Traduire ce message")
+    };
+    let response = ui
+        .add_enabled(
+            !queued,
+            Button::new("")
+                .min_size(vec2(24.0, 24.0))
+                .fill(SURFACE)
+                .corner_radius(7),
+        )
+        .on_hover_text(label);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, !queued, label));
+    if queued {
+        Spinner::new()
+            .size(12.0)
+            .color(MUTED)
+            .paint_at(ui, response.rect.shrink(5.0));
+    } else {
+        let center = response.rect.center();
+        let painter = ui.painter();
+        let stroke = Stroke::new(1.35_f32, if response.hovered() { INK } else { PINK });
+        for (y, direction) in [(-2.6, 1.0), (2.6, -1.0)] {
+            painter.line_segment([center + vec2(-4.6, y), center + vec2(4.6, y)], stroke);
+            painter.line_segment(
+                [
+                    center + vec2(4.6 * direction, y),
+                    center + vec2(1.8 * direction, y - 2.4 * direction),
+                ],
+                stroke,
+            );
+        }
+    }
+    response
+}
+
 fn live_pulse(painter: &Painter, center: Pos2, pulse: f32) {
     painter.circle_filled(center, 2.6, MINT);
     painter.circle_stroke(
@@ -530,6 +658,14 @@ fn live_pulse(painter: &Painter, center: Pos2, pulse: f32) {
 }
 
 impl Panel {
+    fn partner_language(&self) -> Language {
+        self.tabs
+            .iter()
+            .find(|tab| tab.key == self.chat)
+            .and_then(|tab| tab.partner_language)
+            .unwrap_or(self.settings.partner_language)
+    }
+
     fn new(cc: &eframe::CreationContext<'_>, folder: &Path, demo: bool) -> Self {
         let hwnd = match cc.window_handle().map(|handle| handle.as_raw()) {
             Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,
@@ -576,6 +712,7 @@ impl Panel {
             uncertain: HashMap::new(),
             drafts: HashMap::new(),
             emoji_drafts: HashMap::new(),
+            quote_drafts: HashMap::new(),
             emojis: Vec::new(),
             emoji_open: false,
             emoji_query: String::new(),
@@ -657,12 +794,19 @@ impl Panel {
                     incoming,
                     translation: (incoming && index < 3).then(|| translation.into()),
                     kind: MessageKind::Chat,
+                    quotable: true,
+                    quote: (index == 5).then(|| QuotedMessage {
+                        author: "Jamie".into(),
+                        time: "21:16".into(),
+                        text: "On se retrouve près du bar après ce morceau ?".into(),
+                    }),
                 });
             }
             panel.tabs.push(ChatTab {
                 key: "room-local".into(),
                 name: "Local".into(),
                 local: true,
+                partner_language: None,
                 live: false,
                 live_error: String::new(),
                 translating: Vec::new(),
@@ -672,6 +816,7 @@ impl Panel {
                 key: panel.chat.clone(),
                 name: panel.name.clone(),
                 local: false,
+                partner_language: None,
                 live: false,
                 live_error: String::new(),
                 translating: Vec::new(),
@@ -681,6 +826,7 @@ impl Panel {
                 key: "demo-2".into(),
                 name: "Alex".into(),
                 local: false,
+                partner_language: None,
                 live: true,
                 live_error: String::new(),
                 translating: Vec::new(),
@@ -692,6 +838,8 @@ impl Panel {
                     incoming: true,
                     translation: Some("Je suis au bar.".into()),
                     kind: MessageKind::Chat,
+                    quote: None,
+                    quotable: true,
                 }],
             });
             panel
@@ -1188,6 +1336,7 @@ impl Panel {
                     let draft = SentDraft {
                         french: std::mem::take(&mut self.draft),
                         emojis: self.emoji_drafts.remove(&key).unwrap_or_default(),
+                        quote: self.quote_drafts.remove(&key),
                     };
                     self.dispatched.insert(dispatch, (key, draft));
                     self.draft_chat.clear();
@@ -1261,13 +1410,19 @@ impl Panel {
             return;
         }
         self.emoji_open = false;
-        self.busy = self.send(json!({"action": "send", "text": text, "key": self.chat}));
+        let quote_id = self
+            .quote_drafts
+            .get(&self.chat)
+            .map(|quote| quote.id.as_str());
+        self.busy = self
+            .send(json!({"action": "send", "text": text, "key": self.chat, "quote_id": quote_id}));
         if self.busy {
             self.send_request = Some(self.chat.clone());
         }
     }
 
     fn emoji_picker(&mut self, ui: &mut Ui) {
+        let language = self.settings.language;
         let mut selected = None;
         Frame::new()
             .fill(SURFACE)
@@ -1276,11 +1431,11 @@ impl Panel {
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.emoji_extras, false, "Émojis");
-                    ui.selectable_value(&mut self.emoji_extras, true, "Extras");
+                    ui.selectable_value(&mut self.emoji_extras, false, language.text("Émojis"));
+                    ui.selectable_value(&mut self.emoji_extras, true, language.text("Extras"));
                     ui.add(
                         TextEdit::singleline(&mut self.emoji_query)
-                            .hint_text("Rechercher…")
+                            .hint_text(language.text("Rechercher…"))
                             .desired_width(165.0),
                     );
                 });
@@ -1374,13 +1529,16 @@ impl Panel {
     }
 
     fn conversation_thread(&mut self, ui: &mut Ui, height: f32) {
+        let language = self.settings.language;
+        let translate_enabled = language != self.partner_language();
         let mut profile = None;
+        let mut reply_to = None;
+        let mut translate = None;
         let jump = std::mem::take(&mut self.jump_to_latest);
-        let messages = self
-            .tabs
-            .iter()
-            .find(|tab| tab.key == self.chat)
-            .map_or(&[][..], |tab| tab.messages.as_slice());
+        let tab = self.tabs.iter().find(|tab| tab.key == self.chat);
+        let (messages, queued) = tab.map_or((&[][..], &[][..]), |tab| {
+            (tab.messages.as_slice(), tab.translating.as_slice())
+        });
         let mut row_layouts = std::mem::take(&mut self.row_layouts);
         let appearance = &self.settings.appearance;
         let waiting = self.unread.contains_key(&self.chat) && !self.hidden;
@@ -1433,6 +1591,7 @@ impl Panel {
                             let translation = message.translation.as_ref();
                             let can_view_profile =
                                 !self.busy && message.incoming && !message.author.is_empty();
+                            let can_quote = !self.busy && message.quotable;
                             let (fill, ink) = match message.kind {
                                 MessageKind::Chat => {
                                     let fill = rgb(if leading {
@@ -1456,15 +1615,24 @@ impl Panel {
                             });
                             let body_font = FontId::proportional(14.0);
                             let meta_font = FontId::proportional(10.5);
+                            let quote = message
+                                .quote
+                                .as_ref()
+                                .map(|quote| (quote, self.render_emoji(&quote.text)));
                             let bubble_width = ui.fonts_mut(|fonts| {
                                 let body =
                                     fonts.layout_no_wrap(body.clone(), body_font.clone(), ink);
                                 let caption =
                                     fonts.layout_no_wrap(heading.clone(), meta_font.clone(), meta);
+                                let min = if quote.is_some() {
+                                    (width * 0.55).clamp(35.0, 170.0)
+                                } else {
+                                    35.0
+                                };
                                 body.size()
                                     .x
                                     .max(caption.size().x)
-                                    .clamp(35.0, (width * 0.73 - 22.0).max(120.0))
+                                    .clamp(min, (width * 0.73 - 22.0).max(120.0).max(min))
                             });
                             let bubble = Frame::new()
                                 .fill(fill)
@@ -1491,12 +1659,26 @@ impl Panel {
                                                     .truncate(),
                                                 );
                                             }
+                                            if let Some((quote, text)) = &quote {
+                                                message_quote(
+                                                    ui,
+                                                    &quote.author,
+                                                    &quote.time,
+                                                    text,
+                                                    fill,
+                                                    ink,
+                                                );
+                                                ui.add_space(2.0);
+                                            }
                                             let label = Label::new(
                                                 RichText::new(body).font(body_font).color(ink),
                                             )
                                             .wrap();
                                             let response = ui.add(label);
-                                            if translation.is_some() && !can_view_profile {
+                                            if translation.is_some()
+                                                && (!(can_view_profile || can_quote)
+                                                    || quote.is_some())
+                                            {
                                                 response.on_hover_text(
                                                     self.render_emoji(&message.text),
                                                 );
@@ -1504,20 +1686,41 @@ impl Panel {
                                         },
                                     );
                                 });
-                            if can_view_profile {
+                            if can_view_profile || can_quote {
                                 let hit = ui.interact(
                                     bubble.response.rect,
                                     ui.id().with(("message_profile", &message.id)),
                                     Sense::click(),
                                 );
-                                let hit = if message.translation.is_some() {
+                                let hit = if message.translation.is_some() && quote.is_none() {
                                     hit.on_hover_text(self.render_emoji(&message.text))
                                 } else {
                                     hit
                                 };
-                                if profile_menu(&hit, profile_area) {
-                                    profile = Some(message.id.clone());
+                                match chat_menu(
+                                    &hit,
+                                    profile_area,
+                                    can_quote,
+                                    can_view_profile,
+                                    language,
+                                ) {
+                                    Some(ChatMenuAction::Quote) => reply_to = Some(message.clone()),
+                                    Some(ChatMenuAction::Profile) => {
+                                        profile = Some(message.id.clone())
+                                    }
+                                    None => {}
                                 }
+                            }
+                            if translate_enabled
+                                && message.can_translate()
+                                && translate_icon(
+                                    ui,
+                                    queued.binary_search(&message.id).is_ok(),
+                                    language,
+                                )
+                                .clicked()
+                            {
+                                translate = Some(message.id.clone());
                             }
                         });
                     });
@@ -1560,9 +1763,18 @@ impl Panel {
             let key = self.chat.clone();
             self.open_player_profile(&key, Some(&id));
         }
+        if let Some(message) = reply_to {
+            self.quote_drafts.insert(self.chat.clone(), message);
+            self.focus_entry = true;
+            ui.request_repaint();
+        }
+        if let Some(id) = translate {
+            self.translate_messages(vec![id]);
+        }
     }
 
     fn tab_bar(&mut self, ui: &mut Ui, height: f32, side: TabSide, panel: Rect) {
+        let language = self.settings.language;
         let mut selected = None;
         let mut closed = None;
         let mut profile = None;
@@ -1696,7 +1908,11 @@ impl Panel {
                             );
                         }
                         if close
-                            .on_hover_text(format!("Fermer l’onglet {}", tab.name))
+                            .on_hover_text(format!(
+                                "{} · {}",
+                                language.text("Fermer l’onglet"),
+                                tab.name
+                            ))
                             .clicked()
                             && !self.busy
                         {
@@ -1756,7 +1972,12 @@ impl Panel {
                         FontId::proportional(13.0),
                         if current || unread > 0 { INK } else { MUTED },
                     );
-                    let mut job = text::LayoutJob::single_section(tab.name.clone(), format);
+                    let name = if tab.local {
+                        language.text("Local")
+                    } else {
+                        &tab.name
+                    };
+                    let mut job = text::LayoutJob::single_section(name.to_owned(), format);
                     job.wrap = text::TextWrapping {
                         max_width: (right - left).max(16.0),
                         max_rows: 1,
@@ -1769,29 +1990,30 @@ impl Panel {
                         galley,
                         INK,
                     );
-                    let mut tip = tab.name.clone();
+                    let mut tip = name.to_owned();
                     if active {
-                        tip.push_str(" · Actif dans le jeu");
+                        tip.push_str(" · ");
+                        tip.push_str(language.text("Actif dans le jeu"));
                     }
                     if tab.live {
-                        tip.push_str(" · Live activé");
+                        tip.push_str(" · ");
+                        tip.push_str(language.text("Live activé"));
                     }
                     if unread > 0 {
                         use std::fmt::Write as _;
-                        let _ = write!(
-                            tip,
-                            " · {unread} non lu{}",
-                            if unread > 1 { "s" } else { "" }
-                        );
+                        let _ = write!(tip, " · {unread} {}", language.text("Non lus"));
                     }
                     if !tab.live_error.is_empty() {
                         tip.push('\n');
-                        tip.push_str(&tab.live_error);
+                        tip.push_str(&language.message(&tab.live_error));
                     }
                     if !self.busy && select.clicked() {
                         selected = Some(tab.key.clone());
                     }
-                    if !self.busy && !tab.local && profile_menu(&select, panel) {
+                    if !self.busy
+                        && !tab.local
+                        && chat_menu(&select, panel, false, true, language).is_some()
+                    {
                         profile = Some(tab.key.clone());
                     }
                     select.on_hover_text(tip);
@@ -1855,6 +2077,7 @@ impl eframe::App for Panel {
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        let language = self.settings.language;
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.key_pressed(Key::Escape)) && !self.busy && !Popup::is_any_open(&ctx) {
             if self.settings_form.is_some() && !self.saving_settings {
@@ -1943,13 +2166,15 @@ impl eframe::App for Panel {
                         Stroke::new(1.2_f32, mark_ink),
                     );
                 }
-                let name = if self.name.is_empty() {
-                    "Messages privés"
+                let name = if self.local {
+                    language.text("Local")
+                } else if self.name.is_empty() {
+                    language.text("Messages privés")
                 } else {
                     self.name.as_str()
                 };
                 let (label, _) = ui.allocate_exact_size(
-                    vec2((ui.available_width() - 152.0).max(64.0), title_height),
+                    vec2((ui.available_width() - 174.0).max(50.0), title_height),
                     Sense::hover(),
                 );
                 let mut title_style = TextFormat::simple(FontId::proportional(15.0), panel_ink);
@@ -1980,13 +2205,13 @@ impl eframe::App for Panel {
                 };
                 let live_ink = if self.live { MINT } else { panel_muted };
                 let live_tip = if self.live {
-                    "Désactiver la traduction automatique de cet onglet"
+                    language.text("Désactiver la traduction automatique de cet onglet")
                 } else {
-                    "Activer la traduction automatique de cet onglet"
+                    language.text("Activer la traduction automatique de cet onglet")
                 };
                 if ui
-                    .add_enabled_ui(!self.busy && !self.chat.is_empty(), |ui| {
-                        button(ui, "Live", live_tip, [48.0, 25.0], live_fill, live_ink)
+                    .add_enabled_ui(!self.busy && !self.chat.is_empty() && (self.live || language != self.partner_language()), |ui| {
+                        button(ui, language.text("Live"), live_tip, [74.0, 25.0], live_fill, live_ink)
                     })
                     .inner
                     .clicked()
@@ -1998,9 +2223,9 @@ impl eframe::App for Panel {
                     ui,
                     if update_available { "↑" } else { "···" },
                     if update_available {
-                        "Mise à jour de 3dxtrad disponible"
+                        language.text("Mise à jour de 3dxtrad disponible")
                     } else {
-                        "Paramètres"
+                        language.text("Paramètres")
                     },
                     [24.0, 26.0],
                     Color32::TRANSPARENT,
@@ -2018,7 +2243,7 @@ impl eframe::App for Panel {
                 if button(
                     ui,
                     "−",
-                    "Réduire · Ctrl+Alt+R pour rouvrir",
+                    language.text("Réduire · Ctrl+Alt+R pour rouvrir"),
                     [24.0, 26.0],
                     Color32::TRANSPARENT,
                     panel_muted,
@@ -2030,7 +2255,7 @@ impl eframe::App for Panel {
                 if button(
                     ui,
                     "×",
-                    "Fermer",
+                    language.text("Fermer"),
                     [23.0, 26.0],
                     Color32::TRANSPARENT,
                     panel_muted,
@@ -2043,30 +2268,36 @@ impl eframe::App for Panel {
             ui.add_space(7.0);
             if !self.chat.is_empty() {
                 let in_game = self.chat == self.active_chat;
+                let mut partner = self.partner_language();
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(language.text("Langue du chat")).size(10.5).color(panel_muted));
+                    ui.add_enabled_ui(!self.busy, |ui| {
+                        langue::select(ui, "chat_language", &mut partner, 112.0);
+                    });
+                    if partner != self.partner_language() {
+                        self.send(json!({"action": "partner_language", "key": self.chat, "language": partner}));
+                    }
+                });
                 ui.horizontal(|ui| {
                     let state = if in_game {
                         "Actif dans le jeu"
                     } else {
-                        "En arrière-plan"
+                        language.text("En arrière-plan")
                     };
                     if self.tabs.len() > 1 || !in_game {
-                        ui.label(RichText::new(state).size(10.5).color(panel_muted));
+                        ui.add(Label::new(RichText::new(language.text(state)).size(10.5).color(panel_muted)).truncate());
                     }
                     let queued = self.translation_queue();
                     let is_remaining = |message: &&Message| {
-                        message.can_translate() && queued.binary_search(&message.id).is_err()
+                        partner != language && message.can_translate() && queued.binary_search(&message.id).is_err()
                     };
                     let remaining = self.messages().iter().filter(is_remaining).count();
                     let label = if remaining == 0 && !queued.is_empty() {
-                        format!("Traduction · {}", queued.len())
+                        format!("{} · {}", language.text("Traduction"), queued.len())
                     } else {
-                        "Tout traduire".into()
+                        language.text("Tout traduire").into()
                     };
-                    let tooltip = if self.settings.provider == "openai" {
-                        format!("Traduire les {} messages restants avec OpenAI", remaining)
-                    } else {
-                        format!("Traduire les {remaining} messages restants")
-                    };
+                    let tooltip = language.text("Traduire les messages restants");
                     let translate_all = ui
                         .with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_enabled(
@@ -2119,6 +2350,39 @@ impl eframe::App for Panel {
                 && self.draft_chat != self.chat;
             let footer = lower
                 .scope(|ui| {
+                    if let Some(quote) = self.quote_drafts.get(&self.chat) {
+                        let text =
+                            self.render_emoji(quote.translation.as_deref().unwrap_or(&quote.text));
+                        let mut cancel = false;
+                        ui.horizontal(|ui| {
+                            let width = (ui.available_width() - 33.0).max(0.0);
+                            ui.allocate_ui_with_layout(
+                                vec2(width, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    message_quote(
+                                        ui,
+                                        &quote.author,
+                                        &quote.time,
+                                        &text,
+                                        composer_surface,
+                                        panel_ink,
+                                    );
+                                },
+                            );
+                            cancel = ui
+                                .add_enabled(
+                                    !self.busy,
+                                    Button::new("×").min_size(vec2(24.0, 24.0)),
+                                )
+                                .on_hover_text(language.text("Retirer la citation"))
+                                .clicked();
+                        });
+                        if cancel {
+                            self.quote_drafts.remove(&self.chat);
+                            self.focus_entry = true;
+                        }
+                    }
                     if !self.chat.is_empty() {
                         let error = if self.live_blocked.is_empty() {
                             self.tabs
@@ -2130,8 +2394,8 @@ impl eframe::App for Panel {
                             self.live_blocked.as_str()
                         };
                         if !error.is_empty() {
-                            ui.add(Label::new(RichText::new(error).size(11.5).color(PINK)).wrap());
-                            if ui.small_button("Réessayer la traduction").clicked() {
+                            ui.add(Label::new(RichText::new(language.message(error)).size(11.5).color(PINK)).wrap());
+                            if ui.small_button(language.text("Réessayer la traduction")).clicked() {
                                 self.send(json!({"action": "retry_live", "key": self.chat}));
                             }
                         }
@@ -2139,31 +2403,32 @@ impl eframe::App for Panel {
                     if self.busy {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(RichText::new("Préparation…").size(11.5).color(panel_muted));
+                            ui.label(RichText::new(language.text("Préparation…")).size(11.5).color(panel_muted));
                         });
                     } else if !self.notice.is_empty() {
                         ui.add(
-                            Label::new(RichText::new(&self.notice).size(11.5).color(panel_muted))
+                            Label::new(RichText::new(language.message(&self.notice)).size(11.5).color(panel_muted))
                                 .wrap(),
                         );
                     }
                     let composer_empty = self.draft.trim().is_empty()
+                        && !self.quote_drafts.contains_key(&self.chat)
                         && self.emoji_drafts.get(&self.chat).is_none_or(Vec::is_empty);
                     if let Some(uncertain) = self.uncertain.get_mut(&self.chat)
                         && !uncertain.is_empty()
                     {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("Envoi non confirmé").size(11.5).color(AMBER));
+                            ui.label(RichText::new(language.text("Envoi non confirmé")).size(11.5).color(AMBER));
                             if ui
                                 .add_enabled(
                                     !self.busy && composer_empty,
-                                    Button::new("Récupérer le texte"),
+                                    Button::new(language.text("Récupérer le texte")),
                                 )
                                 .on_hover_text(
-                                    "Vérifie le chat du jeu avant de renvoyer le message.",
+                                    language.text("Vérifie le chat du jeu avant de renvoyer le message."),
                                 )
                                 .on_disabled_hover_text(
-                                    "Le texte reste disponible. Termine ton brouillon en cours.",
+                                    language.text("Le texte reste disponible. Termine ton brouillon en cours."),
                                 )
                                 .clicked()
                                 && let Some(draft) = uncertain.pop()
@@ -2171,13 +2436,16 @@ impl eframe::App for Panel {
                                 self.draft = draft.french;
                                 self.draft_chat.clone_from(&self.chat);
                                 self.emoji_drafts.insert(self.chat.clone(), draft.emojis);
+                                if let Some(quote) = draft.quote {
+                                    self.quote_drafts.insert(self.chat.clone(), quote);
+                                }
                                 self.focus_entry = true;
                             }
                         });
                     }
                     if draft_mismatch && self.notice.is_empty() {
                         ui.label(
-                            RichText::new("Brouillon d’un autre MP.")
+                            RichText::new(language.text("Brouillon d’un autre MP."))
                                 .size(11.5)
                                 .color(panel_muted),
                         );
@@ -2193,7 +2461,7 @@ impl eframe::App for Panel {
                                 let label = format!("{} ×", emoji.caption());
                                 if ui
                                     .small_button(label)
-                                    .on_hover_text("Retirer cet émoji")
+                                    .on_hover_text(language.text("Retirer cet émoji"))
                                     .clicked()
                                 {
                                     remove = Some(index);
@@ -2227,9 +2495,9 @@ impl eframe::App for Panel {
                 if !self.chat.is_empty() {
                     ui.label(
                         RichText::new(if self.local {
-                            "En attente des messages de la room"
+                            language.text("En attente des messages de la room")
                         } else {
-                            "Écris le premier message"
+                            language.text("Écris le premier message")
                         })
                         .size(12.0)
                         .color(panel_muted),
@@ -2238,11 +2506,7 @@ impl eframe::App for Panel {
             } else {
                 self.conversation_thread(ui, thread_height);
                 if let Some(unread) = self.unread.get(&self.chat) {
-                    let label = format!(
-                        "↓  {} non lu{}",
-                        unread.len(),
-                        if unread.len() > 1 { "s" } else { "" }
-                    );
+                    let label = format!("↓  {} {}", unread.len(), language.text("Non lus"));
                     let badge_rect = Rect::from_min_max(
                         pos2(composer_rect.left(), footer_top - badge_height),
                         pos2(composer_rect.right(), footer_top),
@@ -2255,7 +2519,7 @@ impl eframe::App for Panel {
                     );
                     if badge
                         .small_button(RichText::new(label).color(AMBER))
-                        .on_hover_text("Aller au dernier message")
+                        .on_hover_text(language.text("Aller au dernier message"))
                         .clicked()
                     {
                         self.jump_to_latest = true;

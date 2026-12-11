@@ -62,6 +62,7 @@ try {
     Push-Location $env:TEMP
     try {
         @'
+from itertools import permutations
 from fournisseurs import Settings
 from moteur import Translator
 import sys
@@ -71,7 +72,18 @@ assert Settings.load().provider == "local" and not Settings.load().public()["has
 t = Translator()
 assert "parapluie" in t.translate("I will bring the blue umbrella.", "en-fr").casefold()
 assert "train" in t.translate("Le train part dans dix minutes.", "fr-en").casefold()
-print("Traduction hors ligne vérifiée dans les deux sens.")
+samples = {
+    "en": ("The train leaves in ten minutes.", "train"),
+    "fr": ("Le train part dans dix minutes.", "train"),
+    "it": ("Il treno parte tra dieci minuti.", "treno"),
+    "es": ("El tren sale en diez minutos.", "tren"),
+    "ru": ("Поезд отправляется через десять минут.", "поезд"),
+    "de": ("Der Zug fährt in zehn Minuten ab.", "zug"),
+}
+for source, target in permutations(samples, 2):
+    text = t.translate(samples[source][0], f"{source}-{target}")
+    assert samples[target][1] in text.casefold(), (source, target, text)
+print("Traduction hors ligne vérifiée dans les 30 sens.")
 '@ | & $python -X utf8 -
         if ($LASTEXITCODE -ne 0) { throw 'Échec du test du moteur de traduction installé.' }
     } finally {

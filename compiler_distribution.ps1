@@ -72,7 +72,9 @@ foreach ($prefix in @('ctranslate2', 'numpy', 'sentencepiece', 'pyyaml')) {
 foreach ($file in @('cache_traduction.py','fournisseurs.py','memoire_jeu.py','messages_jeu.py','mises_a_jour.py','moteur.py','reponse.py','service.py','windows.py')) {
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination $runtime
 }
-foreach ($direction in @('en-fr', 'fr-en')) {
+$directions = & $venv -B (Join-Path $root 'installer_modeles.py') --list
+if ($LASTEXITCODE -ne 0) { throw 'Liste des modèles indisponible.' }
+foreach ($direction in $directions) {
     $target = Join-Path $runtime "modeles/$direction"
     New-Item -ItemType Directory -Path $target -Force | Out-Null
     foreach ($item in @('model','sentencepiece.model','metadata.json','installation.json')) {

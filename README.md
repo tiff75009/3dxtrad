@@ -2,7 +2,9 @@
 
 Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une room dans 3DXChat. La connexion initiale peut prendre quelques secondes.
 
-- Écris en français et clique sur **Envoyer** ou appuie sur **Entrée** pour envoyer en anglais. Commence ton message par `/me ` pour l’envoyer comme une action dans le jeu.
+- Dans **Paramètres → Interface → Ma langue**, choisis le français, l’anglais, l’espagnol, le russe, l’italien ou l’allemand. Ce choix règle à la fois l’interface et la langue dans laquelle tu écris et lis.
+- En haut d’un MP ou du **Local**, choisis la **Langue du chat**. Les réponses entrantes et sortantes sont traduites dans les deux sens. La langue proposée aux nouveaux chats se règle dans **Paramètres → Traduction**.
+- Appuie sur **Entrée** ou clique sur **Envoyer**. 3DXChat reçoit la traduction et 3dxtrad garde ta version originale dans ta bulle après confirmation. Survole-la pour relire le texte envoyé. Commence ton message par `/me ` pour l’envoyer comme une action dans le jeu.
 - La confirmation se fait en arrière-plan. Si elle expire, **Récupérer le texte** remet le brouillon dans le champ de saisie.
 - Dans **Paramètres → Traduction → Ton de mes messages**, choisis **Abrégé**, **Naturel**, **Familier** ou **Soutenu**. Les trois premiers gardent le style chat en évitant les points finaux ajoutés. Avec le moteur local, les différences de formulation reposent sur des règles simples.
 - Saisis `/roll`, `/rollx` ou une variante numérique comme `/roll100` et appuie sur **Entrée**. 3dxtrad transmet la commande au jeu telle quelle, sans traduction.
@@ -12,7 +14,9 @@ Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une roo
 - **Live** active ou désactive la traduction automatique de l’onglet affiché. Tous les onglets démarrent en mode normal. Une pulsation verte signale les onglets en Live.
 - Un onglet contenant des messages non lus pulse en ambre et affiche leur nombre. Ouvre l’onglet ou descends en bas du fil pour les marquer comme lus.
 - Dans **Paramètres → Interface**, désactive **Clignotement du Local** pour garder son compteur sans animation.
-- **Tout traduire** traduit les messages reçus encore en version originale dans l’onglet affiché. Les traductions s’affichent directement dans les bulles. Survole une bulle traduite pour relire le texte original.
+- Clique sur les deux flèches à côté d’un message pour le traduire, ou sur **Tout traduire** pour traiter l’onglet entier. Les traductions s’affichent directement dans les bulles. Survole une bulle traduite pour relire le texte original.
+- Les réponses citées affichent le pseudo et un extrait du message d’origine dans la bulle. La citation reprend la traduction si le message d’origine a déjà été traduit dans la discussion.
+- Pour citer un message, fais un clic droit sur sa bulle, choisis **Répondre en citant**, puis écris et envoie ta réponse. Le message d’origine doit être visible dans le chat du jeu au moment de l’envoi. La croix au-dessus de la saisie retire la citation.
 - Les MP ouverts dans 3DXChat apparaissent dans le panneau. Le traducteur sélectionne le canal correspondant dans le jeu au moment de l’envoi.
 - Fais un clic droit sur un onglet MP ou sur un message reçu dans le Local, puis choisis **Voir le profil**. La fiche du joueur s’ouvre dans 3DXChat. Dans le Local, le jeu doit encore afficher un message du joueur ou son onglet MP.
 - La croix d’un MP masque son onglet dans le traducteur. Clique sur le MP dans 3DXChat pour le réafficher. Le Local reste disponible.
@@ -22,7 +26,7 @@ Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une roo
 - **Ctrl+Alt+R** rouvre le panneau depuis le jeu. Fais glisser la barre avec le pseudo pour déplacer le panneau.
 - Garde le champ du jeu vide avant d’envoyer. Le traducteur vérifie le canal actif, le champ de saisie et le texte final avant de valider.
 
-Le panneau garde en mémoire les messages vus tant que le MP reste ouvert. Lorsqu’un message réapparaît après un redémarrage, sa traduction est récupérée depuis le cache local. Les traductions sont protégées par Windows pour ton compte utilisateur.
+Le panneau garde en mémoire les messages vus tant que le MP reste ouvert. Lorsqu’un message réapparaît après un redémarrage, sa traduction ou ton texte original est récupéré depuis le cache local. Le cache garde les traductions par paire de langues. Ces textes sont protégés par Windows pour ton compte utilisateur.
 
 ## Traduction avec OpenAI
 
@@ -32,6 +36,6 @@ Le moteur local est sélectionné au départ. En mode OpenAI, les textes à trad
 
 ## Installation et compatibilité
 
-L’installateur Windows 10 ou 11 x64 inclut le moteur et les deux modèles de traduction hors ligne. Le dossier proposé est `%LOCALAPPDATA%\Programs\RommIA\3dxtrad`. La lecture directe a été développée pour le client 3DXChat 3.4. Une mise à jour du jeu peut nécessiter d’adapter le lecteur.
+L’installateur Windows 10 ou 11 x64 inclut les modèles de traduction hors ligne. Le moteur local passe par l’anglais entre deux autres langues. Le dossier proposé est `%LOCALAPPDATA%\Programs\RommIA\3dxtrad`. La lecture directe a été développée pour le client 3DXChat 3.4.
 
 Les messages sont lus directement depuis le processus Windows de 3DXChat et traduits sur le PC avec les [modèles Argos](https://data.argosopentech.com/argospm/v1/) quand le moteur local est sélectionné. Le mode direct utilise la mémoire en lecture seule. La saisie et l’envoi passent par les actions normales du champ de chat, après vérification du MP, du focus et du texte traduit. Le cache sur disque contient les traductions et les empreintes des messages.

@@ -18,15 +18,31 @@ class TranslationCache:
         return hashlib.sha256(original).digest()
 
     def load(self, partner, messages):
+        return self._load(partner, messages, self.key, "translations")
+
+    @staticmethod
+    def sent_key(partner, message):
+        data = json.dumps([partner, message.key, message.sender, message.text], ensure_ascii=False)
+        return hashlib.sha256(data.encode("utf-8")).digest()
+
+    def load_sent(self, partner, messages):
+        return self._load(partner, (msg for msg in messages if not msg.provisional),
+                          self.sent_key, "sent_messages")
+
+    def _load(self, partner, messages, key, table):
         if not messages or not self.path.is_file():
             return {}
         keys = {}
         for message in messages:
-            keys.setdefault(self.key(partner, message), []).append(message.key)
+            keys.setdefault(key(partner, message), []).append(message.key)
+        if not keys:
+            return {}
         translations = {}
         with closing(sqlite3.connect(self.path, timeout=1)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone():
+                return {}
             for fingerprint, message_keys in keys.items():
-                row = db.execute("SELECT translation FROM translations WHERE key = ?", (fingerprint,)).fetchone()
+                row = db.execute(f"SELECT translation FROM {table} WHERE key = ?", (fingerprint,)).fetchone()
                 if row:
                     try:
                         text = dpapi(row[0], False).decode("utf-8")
@@ -36,13 +52,20 @@ class TranslationCache:
         return translations
 
     def save(self, partner, messages):
+        self._save(partner, messages, self.key, "translations")
+
+    def save_sent(self, partner, messages):
+        stable = [(message, text) for message, text in messages if not message.provisional]
+        self._save(partner, stable, self.sent_key, "sent_messages")
+
+    def _save(self, partner, messages, key, table):
         if not messages:
             return
         records = [
-            (self.key(partner, message), dpapi(text.encode("utf-8"), True))
+            (key(partner, message), dpapi(text.encode("utf-8"), True))
             for message, text in messages
         ]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path, timeout=1)) as db, db:
-            db.execute("CREATE TABLE IF NOT EXISTS translations (key BLOB PRIMARY KEY, translation BLOB NOT NULL)")
-            db.executemany("INSERT OR REPLACE INTO translations VALUES (?, ?)", records)
+            db.execute(f"CREATE TABLE IF NOT EXISTS {table} (key BLOB PRIMARY KEY, translation BLOB NOT NULL)")
+            db.executemany(f"INSERT OR REPLACE INTO {table} VALUES (?, ?)", records)

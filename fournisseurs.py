@@ -7,7 +7,7 @@ import re
 import urllib.error
 import urllib.request
 from ctypes import wintypes
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from messages_jeu import REPLY_TONES
@@ -16,6 +16,7 @@ from moteur import compact
 
 MODEL = "gpt-5.4-mini"
 CONFIG = Path(os.environ["LOCALAPPDATA"]) / "RommIA" / "Traducteur 3DXChat" / "preferences.json"
+LANGUAGES = {"fr": "French", "en": "English", "es": "Spanish", "ru": "Russian", "it": "Italian", "de": "German"}
 
 def appearance_settings(values):
     values = values if isinstance(values, dict) else {}
@@ -75,6 +76,9 @@ class Settings:
     local_unread_flash: bool = True
     appearance: dict = field(default_factory=lambda: appearance_settings(None))
     reply_tone: str = "natural"
+    language: str = "fr"
+    partner_language: str = "en"
+    partner_languages: dict = field(default_factory=dict)
 
     @classmethod
     def load(cls):
@@ -87,6 +91,14 @@ class Settings:
             tone = data.get("reply_tone")
             if not isinstance(tone, str) or tone not in REPLY_TONES:
                 data["reply_tone"] = "natural"
+            for key, default in (("language", "fr"), ("partner_language", "en")):
+                if not isinstance(data.get(key), str) or data[key] not in LANGUAGES:
+                    data[key] = default
+            overrides = data.get("partner_languages")
+            data["partner_languages"] = (
+                {key: code for key, code in overrides.items() if isinstance(code, str) and code in LANGUAGES}
+                if isinstance(overrides, dict) else {}
+            )
             return cls(**data)
         except (OSError, ValueError, TypeError):
             return cls()
@@ -96,6 +108,8 @@ class Settings:
         model = command.get("model", "").strip()
         tabs_side = command.get("tabs_side", self.tabs_side)
         reply_tone = command.get("reply_tone", self.reply_tone)
+        language = command.get("language", self.language)
+        partner_language = command.get("partner_language", self.partner_language)
         key = command.get("api_key", "").strip()
         if provider not in {"local", "openai"} or not re.fullmatch(r"[a-zA-Z0-9._:-]{1,120}", model):
             raise ValueError("Saisis un identifiant de modèle valide.")
@@ -103,6 +117,8 @@ class Settings:
             raise ValueError("Choisis un côté pour les onglets.")
         if not isinstance(reply_tone, str) or reply_tone not in REPLY_TONES:
             raise ValueError("Choisis un ton pour tes messages.")
+        if any(not isinstance(code, str) or code not in LANGUAGES for code in (language, partner_language)):
+            raise ValueError("Choisis une langue disponible.")
         encrypted = self.protected_key
         if command.get("forget_key") is True:
             encrypted = ""
@@ -112,24 +128,42 @@ class Settings:
             encrypted = base64.b64encode(dpapi(key.encode(), True)).decode()
         if provider == "openai" and not (encrypted or os.environ.get("OPENAI_API_KEY")):
             raise ValueError("Ajoute une clé API OpenAI avant d’activer ce moteur.")
-        settings = Settings(
-            provider, model, encrypted, command.get("cloud_backlog") is True, tabs_side,
-            command.get("local_unread_flash", self.local_unread_flash) is True,
-            appearance_settings(command.get("appearance", self.appearance)),
-            reply_tone,
+        settings = replace(
+            self, provider=provider, model=model, protected_key=encrypted,
+            cloud_backlog=command.get("cloud_backlog") is True, tabs_side=tabs_side,
+            local_unread_flash=command.get("local_unread_flash", self.local_unread_flash) is True,
+            appearance=appearance_settings(command.get("appearance", self.appearance)),
+            reply_tone=reply_tone, language=language, partner_language=partner_language,
         )
+        return settings.save()
+
+    def partner_for(self, channel):
+        return self.partner_languages.get(channel, self.partner_language)
+
+    def with_partner(self, channel, language):
+        if not isinstance(channel, str) or not channel or not isinstance(language, str) or language not in LANGUAGES:
+            raise ValueError("Choisis une langue disponible.")
+        values = self.partner_languages.copy()
+        if language == self.partner_language:
+            values.pop(channel, None)
+        else:
+            values[channel] = language
+        return replace(self, partner_languages=values).save()
+
+    def save(self):
         CONFIG.parent.mkdir(parents=True, exist_ok=True)
         temp = CONFIG.with_suffix(".tmp")
-        temp.write_text(json.dumps(settings.__dict__), encoding="utf-8")
+        temp.write_text(json.dumps(self.__dict__), encoding="utf-8")
         temp.replace(CONFIG)
-        return settings
+        return self
 
     def public(self):
         return {"provider": self.provider, "model": self.model,
                 "has_key": bool(self.protected_key or os.environ.get("OPENAI_API_KEY")),
                 "cloud_backlog": self.cloud_backlog, "tabs_side": self.tabs_side,
                 "local_unread_flash": self.local_unread_flash, "appearance": self.appearance,
-                "reply_tone": self.reply_tone}
+                "reply_tone": self.reply_tone,
+                "language": self.language, "partner_language": self.partner_language}
 
     def key(self):
         if self.protected_key:
@@ -137,7 +171,10 @@ class Settings:
         return os.environ.get("OPENAI_API_KEY", "")
 
 
-def translate_openai(settings, text, direction):
+def translate_openai(settings, text, direction, *, outgoing=False):
+    source, target = direction.split("-")
+    if source == target:
+        return text
     try:
         key = settings.key()
     except (OSError, ValueError) as error:
@@ -145,16 +182,19 @@ def translate_openai(settings, text, direction):
     if not key:
         raise OpenAIError("Ajoute une clé API OpenAI dans les paramètres.", blocked=True)
     marker = "/me " if text.casefold().startswith("/me ") else ""
-    if direction == "fr-en":
+    if outgoing:
         instructions = (
-            "Translate the supplied chat line into English. "
+            f"Translate the supplied chat line from {LANGUAGES[source]} into {LANGUAGES[target]}. "
             + REPLY_TONES[settings.reply_tone] + " "
             + ("Use standard sentence punctuation. " if settings.reply_tone == "formal" else
                "Match the original punctuation. Do not add a period at the end if the original does not have one. ")
             + "Preserve meaning, names and emojis. "
         )
     else:
-        instructions = "Translate the supplied chat line into natural, informal French. Preserve meaning, tone, names and emojis. "
+        instructions = (
+            f"Translate the supplied chat line from {LANGUAGES[source]} into natural, informal {LANGUAGES[target]}. "
+            "Preserve meaning, tone, names and emojis. "
+        )
     payload = {
         "model": settings.model, "store": False,
         "input": [

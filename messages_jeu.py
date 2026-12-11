@@ -7,11 +7,11 @@ SPRITE = re.compile(r'<sprite name="[A-Za-z0-9_-]{1,120}">')
 ROLL = re.compile(r"rolls out\s+([0-9]+)\s+of\s+([0-9]+)[.!]?", re.IGNORECASE)
 ROLL_COMMAND = re.compile(r"/roll(?:x|[0-9]+)?", re.IGNORECASE | re.ASCII)
 REPLY_TONES = {
-    "short": "Use brief, everyday chat English and common abbreviations only when they fit. Keep every detail.",
-    "natural": "Use conversational English and natural contractions. Keep the original level of enthusiasm.",
+    "short": "Use brief, everyday chat language and common abbreviations only when they fit. Keep every detail.",
+    "natural": "Use conversational language and natural contractions where applicable. Keep the original level of enthusiasm.",
     "casual": "Write like a relaxed conversation between friends. Use contractions and light slang where it fits, "
               "without adding jokes, pet names, insults or flirting.",
-    "formal": "Use polished, courteous English and complete wording. Avoid slang and contractions.",
+    "formal": "Use polished, courteous language and complete wording. Avoid slang and contractions.",
 }
 CONTRACTIONS = {
     "i am": "I'm", "i will": "I'll", "you are": "you're", "you will": "you'll",
@@ -86,9 +86,15 @@ def is_roll_command(text):
     return ROLL_COMMAND.fullmatch(text) is not None
 
 
-def translated_roll(text):
+ROLL_FORMATS = {
+    "fr": "obtient {} sur {}", "en": "rolls {} out of {}", "es": "saca {} de {}",
+    "ru": "выбрасывает {} из {}", "it": "ottiene {} su {}", "de": "würfelt {} von {}",
+}
+
+
+def translated_roll(text, language="fr"):
     match = ROLL.fullmatch(text.strip())
-    return f"obtient {match[1]} sur {match[2]}" if match else None
+    return ROLL_FORMATS[language].format(*match.groups()) if match else None
 
 
 def with_sprites(text, translate):

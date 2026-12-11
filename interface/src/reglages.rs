@@ -2,8 +2,8 @@ use eframe::egui::*;
 use serde_json::json;
 
 use super::{
-    Appearance, BORDER, INK, MUTED, OPENAI_MODELS, PINK, Panel, ReplyTone, TabSide, UpdateResult,
-    UpdateState, VERSION, rgb, text_on,
+    Appearance, BORDER, INK, Language, MUTED, OPENAI_MODELS, PINK, Panel, ReplyTone, TabSide,
+    UpdateResult, UpdateState, VERSION, langue, rgb, text_on,
 };
 
 const CARD: Color32 = Color32::from_rgb(44, 34, 51);
@@ -102,39 +102,26 @@ fn hint(ui: &mut Ui, text: &str) {
     ui.add(Label::new(RichText::new(text).size(11.5).color(MUTED)).wrap());
 }
 
-fn reply_tone_card(ui: &mut Ui, tone: &mut ReplyTone) {
+fn reply_tone_card(ui: &mut Ui, tone: &mut ReplyTone, language: Language) {
     card(ui, |ui| {
-        heading(ui, "Ton de mes messages");
+        heading(ui, language.text("Ton de mes messages"));
         segments(
             ui,
             tone,
             [
-                ("Abrégé", ReplyTone::Short),
-                ("Naturel", ReplyTone::Natural),
-                ("Familier", ReplyTone::Casual),
-                ("Soutenu", ReplyTone::Formal),
+                (language.text("Abrégé"), ReplyTone::Short),
+                (language.text("Naturel"), ReplyTone::Natural),
+                (language.text("Familier"), ReplyTone::Casual),
+                (language.text("Soutenu"), ReplyTone::Formal),
             ],
         );
-        let (detail, sample) = match tone {
-            ReplyTone::Short => (
-                "Abréviations courantes, sans point final ajouté.",
-                "thx, see you later",
-            ),
-            ReplyTone::Natural => (
-                "Anglais de conversation, sans point final ajouté.",
-                "Thanks, see you later",
-            ),
-            ReplyTone::Casual => (
-                "Ton détendu, sans point final ajouté.",
-                "Cheers, catch you later",
-            ),
-            ReplyTone::Formal => (
-                "Formulations courtoises et ponctuation standard.",
-                "Thank you. I will see you later.",
-            ),
+        let detail = match tone {
+            ReplyTone::Short => "Abréviations courantes, sans point final ajouté.",
+            ReplyTone::Natural => "Style conversationnel, sans point final ajouté.",
+            ReplyTone::Casual => "Ton détendu, sans point final ajouté.",
+            ReplyTone::Formal => "Formulations courtoises et ponctuation standard.",
         };
-        hint(ui, detail);
-        ui.label(RichText::new(sample).size(13.0).italics().color(PINK));
+        hint(ui, language.text(detail));
     });
 }
 
@@ -146,35 +133,35 @@ enum UpdateAction {
     Install,
 }
 
-fn updates_card(ui: &mut Ui, state: &UpdateState, error: &str) -> UpdateAction {
+fn updates_card(ui: &mut Ui, state: &UpdateState, error: &str, language: Language) -> UpdateAction {
     let mut choice = UpdateAction::None;
     card(ui, |ui| {
-        heading(ui, "Mises à jour de 3dxtrad");
+        heading(ui, language.text("Mises à jour de 3dxtrad"));
         match state {
-            UpdateState::Idle => hint(ui, "Recherche automatique au démarrage."),
-            UpdateState::Checking => hint(ui, "Recherche d’une nouvelle version…"),
+            UpdateState::Idle => hint(ui, language.text("Recherche automatique au démarrage.")),
+            UpdateState::Checking => hint(ui, language.text("Recherche d’une nouvelle version…")),
             UpdateState::Downloading {
                 received, total, ..
             } => {
                 if *total == 0 {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        hint(ui, "Connexion au serveur de téléchargement…");
+                        hint(ui, language.text("Connexion au serveur de téléchargement…"));
                     });
                 } else {
                     let fraction = *received as f32 / *total as f32;
                     let mib = 1024.0 * 1024.0;
                     let label = if received == total {
-                        "Vérification de l’installateur…".into()
+                        language.text("Vérification de l’installateur…").into()
                     } else {
                         format!(
-                            "{:.0} %   ·   {:.1} / {:.1} Mio",
+                            "{:.0} %   ·   {:.1} / {:.1} MiB",
                             fraction * 100.0,
                             *received as f32 / mib,
                             *total as f32 / mib
                         )
                     };
-                    hint(ui, "Téléchargement de la mise à jour");
+                    hint(ui, language.text("Téléchargement de la mise à jour"));
                     ui.add_space(4.0);
                     ui.add(
                         ProgressBar::new(fraction)
@@ -185,37 +172,53 @@ fn updates_card(ui: &mut Ui, state: &UpdateState, error: &str) -> UpdateAction {
                     );
                 }
             }
-            UpdateState::Installing => hint(ui, "Installation et relance de 3dxtrad…"),
-            UpdateState::Result(UpdateResult::Current) => hint(ui, "Ta version est à jour."),
+            UpdateState::Installing => {
+                hint(ui, language.text("Installation et relance de 3dxtrad…"))
+            }
+            UpdateState::Result(UpdateResult::Current) => {
+                hint(ui, language.text("Ta version est à jour."))
+            }
             UpdateState::Result(UpdateResult::Available {
                 version,
                 url,
                 can_install,
             }) => {
-                hint(ui, &format!("Version {version} disponible"));
+                hint(
+                    ui,
+                    &format!("{} · {version}", language.text("Mise à jour disponible")),
+                );
                 if *can_install {
-                    if action(ui, "Installer et relancer", 165.0, true).clicked() {
+                    if action(ui, language.text("Installer et relancer"), 165.0, true).clicked() {
                         choice = UpdateAction::Install;
                     }
                 }
-                ui.hyperlink_to("Voir la publication GitHub ↗", url);
+                ui.hyperlink_to(language.text("Voir la publication GitHub ↗"), url);
             }
             UpdateState::Result(UpdateResult::Error { text }) => {
-                ui.add(Label::new(RichText::new(text).size(12.0).color(PINK)).wrap());
+                ui.add(
+                    Label::new(RichText::new(language.message(text)).size(12.0).color(PINK)).wrap(),
+                );
                 ui.hyperlink_to(
-                    "Voir la dernière publication GitHub ↗",
+                    language.text("Voir la dernière publication GitHub ↗"),
                     "https://github.com/tiff75009/3dxtrad/releases/latest",
                 );
             }
             UpdateState::Result(UpdateResult::Ready { .. }) => {}
         }
         if !error.is_empty() {
-            ui.add(Label::new(RichText::new(error).size(12.0).color(PINK)).wrap());
+            ui.add(
+                Label::new(
+                    RichText::new(language.message(error))
+                        .size(12.0)
+                        .color(PINK),
+                )
+                .wrap(),
+            );
         }
         ui.add_space(5.0);
         if ui
             .add_enabled_ui(!state.pending(), |ui| {
-                action(ui, "Vérifier à nouveau", 147.0, false)
+                action(ui, language.text("Vérifier à nouveau"), 147.0, false)
             })
             .inner
             .clicked()
@@ -240,24 +243,40 @@ fn swatch(ui: &mut Ui, label: &str, color: &mut [u8; 3]) {
     });
 }
 
-fn appearance_card(ui: &mut Ui, appearance: &mut Appearance) {
+fn appearance_card(ui: &mut Ui, appearance: &mut Appearance, language: Language) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            heading(ui, "Apparence");
+            heading(ui, language.text("Apparence"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("Réinitialiser").clicked() {
+                if ui.small_button(language.text("Réinitialiser")).clicked() {
                     *appearance = Appearance::default();
                 }
             });
         });
         ui.columns(2, |columns| {
-            swatch(&mut columns[0], "Fond", &mut appearance.panel);
-            swatch(&mut columns[0], "Messages reçus", &mut appearance.incoming);
-            swatch(&mut columns[1], "Accent", &mut appearance.accent);
-            swatch(&mut columns[1], "Mes messages", &mut appearance.outgoing);
+            swatch(
+                &mut columns[0],
+                language.text("Fond"),
+                &mut appearance.panel,
+            );
+            swatch(
+                &mut columns[0],
+                language.text("Messages reçus"),
+                &mut appearance.incoming,
+            );
+            swatch(
+                &mut columns[1],
+                language.text("Accent"),
+                &mut appearance.accent,
+            );
+            swatch(
+                &mut columns[1],
+                language.text("Mes messages"),
+                &mut appearance.outgoing,
+            );
         });
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Transparence").size(12.0));
+            ui.label(RichText::new(language.text("Transparence")).size(12.0));
             let mut transparency = 100 - appearance.opacity.min(100);
             if ui
                 .add(Slider::new(&mut transparency, 0..=60).suffix(" %"))
@@ -275,8 +294,8 @@ fn appearance_card(ui: &mut Ui, appearance: &mut Appearance) {
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 for (right, text, color) in [
-                    (false, "Message reçu", appearance.incoming),
-                    (true, "Ma réponse", appearance.outgoing),
+                    (false, language.text("Message reçu"), appearance.incoming),
+                    (true, language.text("Ma réponse"), appearance.outgoing),
                 ] {
                     let background = rgb(color);
                     let width = ui.available_width();
@@ -352,6 +371,10 @@ fn toggle(ui: &mut Ui, label: &str, detail: &str, value: &mut bool) {
 
 impl Panel {
     pub(super) fn settings_view(&mut self, ui: &mut Ui) {
+        let language = self
+            .settings_form
+            .as_ref()
+            .map_or(self.settings.language, |form| form.language);
         let saving = self.saving_settings;
         let mut close = false;
         let mut save = false;
@@ -379,17 +402,17 @@ impl Panel {
                     let (header, _) = ui.allocate_exact_size(vec2(ui.available_width(), 37.0), Sense::hover());
                     let back = Rect::from_min_size(header.left_top() + vec2(0.0, 2.0), vec2(32.0, 32.0));
                     let drag = Rect::from_min_max(pos2(back.right() + 10.0, header.top()), header.right_bottom());
-                    ui.painter().text(drag.left_center(), Align2::LEFT_CENTER, "Paramètres", FontId::proportional(21.0), INK);
-                    ui.painter().text(drag.right_center(), Align2::RIGHT_CENTER, format!("Version {VERSION}"), FontId::proportional(11.5), MUTED);
+                    ui.painter().text(drag.left_center(), Align2::LEFT_CENTER, language.text("Paramètres"), FontId::proportional(21.0), INK);
+                    ui.painter().text(drag.right_center(), Align2::RIGHT_CENTER, format!("{} {VERSION}", language.text("Version")), FontId::proportional(11.5), MUTED);
                     if ui.interact(drag, ui.id().with("drag"), Sense::drag()).drag_started() {
                         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
                     }
                     ui.scope_builder(UiBuilder::new().max_rect(back).layout(Layout::top_down(Align::Min)), |ui| {
-                        close = ui.add_enabled_ui(!saving, |ui| action(ui, "‹", 32.0, false).on_hover_text("Retour au chat")).inner.clicked();
+                        close = ui.add_enabled_ui(!saving, |ui| action(ui, "‹", 32.0, false).on_hover_text(language.text("Retour au chat"))).inner.clicked();
                     });
                     ui.add_space(6.0);
                     ui.add_enabled_ui(!saving, |ui| {
-                        segments(ui, &mut self.settings_page, [("Interface", Page::Interface), ("Apparence", Page::Appearance), ("Traduction", Page::Translation), ("Mises à jour", Page::Updates)]);
+                        segments(ui, &mut self.settings_page, [(language.text("Interface"), Page::Interface), (language.text("Apparence"), Page::Appearance), (language.text("Traduction"), Page::Translation), (language.text("Mises à jour"), Page::Updates)]);
                         ui.add_space(10.0);
                         let scroll_height = (ui.available_height() - 70.0).max(100.0);
                         ScrollArea::vertical().id_salt(match self.settings_page { Page::Interface => "interface", Page::Appearance => "appearance", Page::Translation => "translation", Page::Updates => "updates" })
@@ -400,34 +423,48 @@ impl Panel {
                         match self.settings_page {
                             Page::Interface => {
                                 card(ui, |ui| {
-                                    heading(ui, "Position des onglets");
-                                    ui.add_space(2.0);
-                                    segments(ui, &mut form.tabs_side, [("À gauche", TabSide::Left), ("À droite", TabSide::Right)]);
+                                    heading(ui, language.text("Ma langue"));
+                                    let width = ui.available_width();
+                                    langue::select(ui, "my_language", &mut form.language, width);
+                                    hint(ui, language.text("Langue de l’interface et de tes messages."));
                                 });
                                 ui.add_space(5.0);
-                                card(ui, |ui| toggle(ui, "Clignotement du Local", "Le compteur de non-lus reste visible.", &mut form.local_unread_flash));
+                                card(ui, |ui| {
+                                    heading(ui, language.text("Position des onglets"));
+                                    ui.add_space(2.0);
+                                    segments(ui, &mut form.tabs_side, [(language.text("À gauche"), TabSide::Left), (language.text("À droite"), TabSide::Right)]);
+                                });
+                                ui.add_space(5.0);
+                                card(ui, |ui| toggle(ui, language.text("Clignotement du Local"), language.text("Le compteur de non-lus reste visible."), &mut form.local_unread_flash));
                             }
-                            Page::Appearance => appearance_card(ui, &mut form.appearance),
+                            Page::Appearance => appearance_card(ui, &mut form.appearance, language),
                             Page::Updates => {
-                                update_action = updates_card(ui, &self.updates, &self.update_error);
+                                update_action = updates_card(ui, &self.updates, &self.update_error, language);
                             }
                             Page::Translation => {
-                                reply_tone_card(ui, &mut form.reply_tone);
+                                card(ui, |ui| {
+                                    heading(ui, language.text("Langue du chat par défaut"));
+                                    let width = ui.available_width();
+                                    langue::select(ui, "default_chat_language", &mut form.partner_language, width);
+                                    hint(ui, language.text("Tu peux choisir une autre langue dans chaque discussion."));
+                                });
+                                ui.add_space(5.0);
+                                reply_tone_card(ui, &mut form.reply_tone, language);
                                 ui.add_space(5.0);
                                 card(ui, |ui| {
-                                    heading(ui, "Moteur de traduction");
+                                    heading(ui, language.text("Moteur de traduction"));
                                     ui.add_space(2.0);
                                     let mut cloud = form.provider == "openai";
-                                    segments(ui, &mut cloud, [("Sur ce PC", false), ("OpenAI", true)]);
+                                    segments(ui, &mut cloud, [(language.text("Sur ce PC"), false), ("OpenAI", true)]);
                                     form.provider = if cloud { "openai" } else { "local" }.into();
                                 });
                                 if form.provider == "openai" {
                                     ui.add_space(5.0);
                                     card(ui, |ui| {
-                                        heading(ui, "Modèle OpenAI");
+                                        heading(ui, language.text("Modèle OpenAI"));
                                         let name = OPENAI_MODELS.iter().find_map(|&(id, name)| (id == form.model).then_some(name));
                                         ComboBox::from_id_salt("openai_model")
-                                            .selected_text(name.unwrap_or("Modèle personnalisé"))
+                                            .selected_text(name.unwrap_or(language.text("Modèle personnalisé")))
                                             .width(ui.available_width())
                                             .height(176.0)
                                             .wrap_mode(TextWrapMode::Truncate)
@@ -436,52 +473,52 @@ impl Panel {
                                                 for &(id, name) in OPENAI_MODELS {
                                                     ui.selectable_value(&mut form.model, id.into(), name);
                                                 }
-                                                if ui.selectable_label(name.is_none(), "Identifiant personnalisé").clicked() && name.is_some() {
+                                                if ui.selectable_label(name.is_none(), language.text("Identifiant personnalisé")).clicked() && name.is_some() {
                                                     form.model.clear();
                                                 }
                                             });
                                         if !OPENAI_MODELS.iter().any(|&(id, _)| id == form.model) {
-                                            ui.add(TextEdit::singleline(&mut form.model).hint_text("Identifiant du modèle").desired_width(f32::INFINITY).margin(Margin::symmetric(9, 6)));
+                                            ui.add(TextEdit::singleline(&mut form.model).hint_text(language.text("Identifiant du modèle")).desired_width(f32::INFINITY).margin(Margin::symmetric(9, 6)));
                                         }
                                         ui.add_space(4.0);
                                         ui.separator();
                                         ui.horizontal(|ui| {
-                                            heading(ui, "Clé API");
+                                            heading(ui, language.text("Clé API"));
                                             if self.forget_key {
-                                                hint(ui, "Retrait à l’enregistrement");
+                                                hint(ui, language.text("Retrait à l’enregistrement"));
                                             } else if form.has_key {
-                                                ui.label(RichText::new("Configurée").size(11.5).color(super::MINT));
+                                                ui.label(RichText::new(language.text("Configurée")).size(11.5).color(super::MINT));
                                             }
                                         });
                                         ui.horizontal(|ui| {
                                             let existing = form.has_key && !self.forget_key;
                                             let width = if form.has_key { (ui.available_width() - 77.0).max(100.0) } else { ui.available_width() };
                                             ui.add(TextEdit::singleline(&mut self.api_key).password(true)
-                                                .hint_text(if existing { "Remplacer la clé…" } else { "sk-…" })
+                                                .hint_text(if existing { language.text("Remplacer la clé…") } else { "sk-…" })
                                                 .desired_width(width - 18.0).margin(Margin::symmetric(9, 6)));
-                                            if form.has_key && action(ui, if self.forget_key { "Garder" } else { "Retirer" }, 70.0, false).clicked() {
+                                            if form.has_key && action(ui, if self.forget_key { language.text("Garder") } else { language.text("Retirer") }, 70.0, false).clicked() {
                                                 self.forget_key = !self.forget_key;
                                                 self.api_key.clear();
                                             }
                                         });
-                                        hint(ui, "Les textes sont envoyés à OpenAI et utilisent ton quota API.");
+                                        hint(ui, language.text("Les textes sont envoyés à OpenAI et utilisent ton quota API."));
                                     });
                                     ui.add_space(5.0);
-                                    card(ui, |ui| toggle(ui, "Historique en Live", "Traduit aussi les messages déjà chargés.", &mut form.cloud_backlog));
+                                    card(ui, |ui| toggle(ui, language.text("Historique en Live"), language.text("Traduit aussi les messages déjà chargés."), &mut form.cloud_backlog));
                                 } else if form.has_key {
                                     ui.add_space(5.0);
                                     card(ui, |ui| {
                                         ui.horizontal(|ui| {
-                                            heading(ui, "Clé OpenAI");
+                                            heading(ui, language.text("Clé OpenAI"));
                                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                                if action(ui, if self.forget_key { "Garder" } else { "Retirer" }, 70.0, false).clicked() {
+                                                if action(ui, if self.forget_key { language.text("Garder") } else { language.text("Retirer") }, 70.0, false).clicked() {
                                                     self.forget_key = !self.forget_key;
                                                     self.api_key.clear();
                                                 }
                                             });
                                         });
                                         if self.forget_key {
-                                            hint(ui, "La clé sera retirée à l’enregistrement.");
+                                            hint(ui, language.text("La clé sera retirée à l’enregistrement."));
                                         }
                                     });
                                 }
@@ -492,7 +529,7 @@ impl Panel {
                     if !self.settings_error.is_empty() {
                         ui.add_space(6.0);
                         card(ui, |ui| {
-                            ui.add(Label::new(RichText::new(&self.settings_error).size(12.0).color(PINK)).wrap());
+                            ui.add(Label::new(RichText::new(language.message(&self.settings_error)).size(12.0).color(PINK)).wrap());
                         });
                     }
                     ui.add_space(10.0);
@@ -500,8 +537,8 @@ impl Panel {
                     ui.add_space(5.0);
                     ui.add_enabled_ui(!saving, |ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            save = action(ui, if saving { "Enregistrement…" } else { "Enregistrer" }, 123.0, true).clicked();
-                            close |= action(ui, "Annuler", 82.0, false).clicked();
+                            save = action(ui, if saving { language.text("Enregistrement…") } else { language.text("Enregistrer") }, 123.0, true).clicked();
+                            close |= action(ui, language.text("Annuler"), 82.0, false).clicked();
                         });
                     });
                 });
@@ -519,7 +556,8 @@ impl Panel {
                                 "api_key": self.api_key, "forget_key": self.forget_key,
                                 "cloud_backlog": form.cloud_backlog, "tabs_side": form.tabs_side,
                                 "local_unread_flash": form.local_unread_flash,
-                                "appearance": form.appearance, "reply_tone": form.reply_tone});
+                                "appearance": form.appearance, "reply_tone": form.reply_tone,
+                                "language": form.language, "partner_language": form.partner_language});
             self.settings_error.clear();
             self.saving_settings = self.send(command);
             if !self.saving_settings {

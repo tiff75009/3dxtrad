@@ -29,10 +29,22 @@ FIELDS = struct.Struct("<QQQiI")
 LOCAL_CHANNEL = "room-local"
 COMMAND_KINDS = {1: "emote", 2: "roll"}
 CHAT_NICKNAME_START = re.compile(r'^<color=[^>]+><size=[^>]+>[^<]+</size></color>(?:<color=[^>]+>)?')
+RENDERED_QUOTE = re.compile(
+    r"^<color=[^>]+><size=[^>]+>([^<]+)</size></color>"
+    r"<color=[^>]+>([^<]+?):</color>\s*(.+)$", re.DOTALL
+)
 
 
 class LayoutError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class QuotedMessage:
+    key: tuple | None
+    author: str
+    text: str
+    time: str
 
 
 @dataclass(frozen=True)
@@ -44,10 +56,15 @@ class Message:
     rectangle: Rect | None
     sender: str = ""
     kind: str = "chat"
+    quote: QuotedMessage | None = None
 
     @property
     def provisional(self):
         return len(self.key) == 2  # Temporary identity from the Unity row and text addresses.
+
+    @property
+    def content(self):
+        return self.text, self.kind, self.author, self.time, self.sender, self.quote
 
 
 @dataclass(frozen=True)
@@ -78,6 +95,7 @@ class GameMemory:
         self.manager_class = 0
         self.graphics_registry = 0
         self.profile_nodes = None
+        self.nickname_label = 0
         self.names = {}
 
     def __enter__(self):
@@ -272,36 +290,53 @@ class GameMemory:
         game_object = self.pointer(transform + 0x30)
         return self.read(self.pointer(game_object + 0x60), 64).partition(b"\0")[0]
 
-    def profile_menu_nodes(self):
+    def canvas_root(self, name):
         registry = self.pointer(self.pointer(self.graphics_registry + 0xB8))
         if self.kind(registry) != "GraphicRegistry":
-            return None
+            return 0
         graphics = self.pointer(registry + 0x10)
         entries = self.pointer(graphics + 0x18)
         count = self.number(graphics + 0x20)
         if self.kind(entries) != "Entry[]" or not 0 < count <= min(256, self.number(entries + 0x18)):
-            return None
+            return 0
         for index in range(count):
             canvas = self.pointer(entries + 0x28 + index * 24)
             if self.kind(canvas) != "Canvas":
                 continue
             root = self.transform_of(canvas)
-            if self.node_name(root) != b"ContextAvatar_Canvas":
-                continue
-            for layer in self.children(root):
-                for node in self.children(layer):
-                    menu = self.component(node, "NewContextAvatarWindow")
-                    if not menu:
-                        continue
-                    # The game's layout controller positions this specific Profile button.
-                    button = self.transform_of(self.pointer(menu + 0x48))
-                    if self.node_name(button) != b"QuadButton Profile":
-                        continue
-                    main = next((child for child in self.children(node) if self.node_name(child) == b"Main"), 0)
-                    title = next((child for child in self.children(main) if self.node_name(child) == b"Title"), 0)
-                    for child in self.children(title):
-                        if label := self.component(child, "TextMeshProUGUI"):
-                            return node, child, label, button
+            if self.node_name(root) == name:
+                return root
+        return 0
+
+    def named_child(self, node, name):
+        return next((child for child in self.children(node) if self.node_name(child) == name), 0)
+
+    def own_nickname(self):
+        if not self.nickname_label:
+            node = self.canvas_root(b"Main_Canvas")
+            for name in (b"DownScale", b"TOP BUTTONS", b"Nickname Panel", b"Avatar Name", b"Nickname Text"):
+                node = self.named_child(node, name)
+                if not node:
+                    return ""
+            self.nickname_label = self.component(node, "Text")
+        return self.string(self.pointer(self.nickname_label + 0xE0), limit=128) or ""
+
+    def profile_menu_nodes(self):
+        root = self.canvas_root(b"ContextAvatar_Canvas")
+        for layer in self.children(root):
+            for node in self.children(layer):
+                menu = self.component(node, "NewContextAvatarWindow")
+                if not menu:
+                    continue
+                # The game's layout controller positions this specific Profile button.
+                button = self.transform_of(self.pointer(menu + 0x48))
+                if self.node_name(button) != b"QuadButton Profile":
+                    continue
+                main = self.named_child(node, b"Main")
+                title = self.named_child(main, b"Title")
+                for child in self.children(title):
+                    if label := self.component(child, "TextMeshProUGUI"):
+                        return node, child, label, button
         return None
 
     def profile_menu(self, frame):
@@ -422,8 +457,8 @@ class GameMemory:
     def messages_in(self, parent, frame=None, cache=None):
         messages = []
         for node, msg in self.message_nodes(parent):
-            raw = self.read(msg + 0x28, 0xD0)
-            if len(raw) != 0xD0:
+            raw = self.read(msg + 0x28, 0x138)
+            if len(raw) != 0x138:
                 continue
             nick, body = struct.unpack_from("<QQ", raw)
             text = self.string(body)
@@ -438,11 +473,94 @@ class GameMemory:
             # Message._commandEnum in this client identifies /me (1) and /roll (2).
             command = struct.unpack_from("<i", raw, 0x40)[0]
             kind = COMMAND_KINDS.get(command, "chat")
+            reply = POINTER.unpack_from(raw, 0x130)[0]
+            quote = self.quoted_message(reply) if reply else None
             # The object can be recycled or receive its message ID while we read its strings.
-            if self.read(msg + 0x28, 16) != raw[:16] or self.pointer(msg + 0xF0) != POINTER.unpack_from(raw, 0xC8)[0]:
+            if (self.read(msg + 0x28, 16) != raw[:16]
+                    or self.pointer(msg + 0xF0) != POINTER.unpack_from(raw, 0xC8)[0]
+                    or (reply and self.pointer(msg + 0x158) != reply)):
                 continue
-            messages.append(Message(key, author, text, timestamp.strip(), rect, sender, kind))
+            messages.append(Message(key, author, text, timestamp.strip(), rect, sender, kind, quote))
         return tuple(messages)
+
+    def quoted_message(self, reply):
+        if self.kind(reply) != "Reply" or not self.node_is_active(self.transform_of(reply)):
+            return None
+        reference = self.pointer(reply + 0x28)
+        # Reply stores the local message ID, which differs from the server ID at +0xF0.
+        local_id = self.string(self.pointer(reply + 0x30), limit=256)
+        if local_id and self.kind(reference) == "Message":
+            raw = self.read(reference + 0x28, 0xD0)
+            if len(raw) == 0xD0:
+                nick, body, local = struct.unpack_from("<QQQ", raw)
+                if self.string(local, limit=256) == local_id:
+                    author, text = self.string(nick), self.string(body)
+                    if author and text:
+                        stamp = self.string(POINTER.unpack_from(raw, 0x38)[0]) or ""
+                        external_id = self.string(POINTER.unpack_from(raw, 0xC8)[0])
+                        key = (external_id,) if external_id else (reference, body)
+                        if self.read(reference + 0x28, 24) == raw[:24]:
+                            return QuotedMessage(key, author, text, stamp.strip())
+        # The game still has a rendered excerpt when the original row is unavailable.
+        label = self.pointer(reply + 0x18)
+        if self.kind(label) == "TextMeshProUGUI":
+            rendered = self.string(self.pointer(label + 0xD8))
+            if parsed := RENDERED_QUOTE.fullmatch(rendered or ""):
+                stamp, author, text = (part.strip() for part in parsed.groups())
+                if author and text:
+                    return QuotedMessage(None, author, text, stamp)
+        return None
+
+    def quote_target(self, chat, wanted, frame):
+        if not chat.viewport or not frame:
+            return None
+        # Match the row by server ID. Its body and author do not uniquely identify it.
+        content = self.pointer(self.manager() + 0x100)
+        pane = self.pointer(self.pointer(content + 0x100) + 0x10)
+        cache = {}
+        for parent in self.children(pane):
+            tab = self.component(parent, "ChatTabParent")
+            if not tab or self.pointer(tab + 0x18) != chat.key[2] or not self.node_is_active(parent):
+                continue
+            for _, msg in self.message_nodes(parent):
+                if self.string(self.pointer(msg + 0xF0)) != wanted[0]:
+                    continue
+                label = self.pointer(msg + 0x18)
+                rect = self.screen_rect(self.transform_of(label), frame, cache)
+                if not rect:
+                    return None
+                point = (rect.x + min(12, rect.size[0] // 2), rect.center[1])
+                if chat.viewport.contains(point) and frame.contains(point):
+                    return msg, point
+                return None
+        return None
+
+    def quote_button(self, msg, wanted, frame, chat):
+        if self.string(self.pointer(msg + 0xF0)) != wanted[0]:
+            return None
+        context = self.pointer(msg + 0x20)
+        if self.kind(context) != "MessageContext" or self.pointer(context + 0x30) != msg:
+            return None
+        button = self.pointer(context + 0x28)
+        if (self.kind(button) != "Button" or self.number(button + 0xD0, 1) != 1
+                or self.number(button + 0xE0, 1) != 1):
+            return None
+        rect = self.screen_rect(self.transform_of(button), frame, {})
+        if rect and rect.contains(rect.center) and frame.contains(rect.center) and chat.viewport.contains(rect.center):
+            return rect.center
+        return None
+
+    def selected_quote(self, chat, frame):
+        content = self.pointer(self.manager() + 0x100)
+        composer = self.pointer(content + 0x128)
+        if self.kind(composer) != "ReplyingTo" or self.pointer(composer + 0x28) != chat.input:
+            return None
+        if not self.screen_rect(self.transform_of(composer), frame, {}):
+            return None
+        original = self.pointer(composer + 0x30)
+        if self.kind(original) == "Message" and (key := self.string(self.pointer(original + 0xF0))):
+            return (key,)
+        return ()  # The game shows a citation whose target has no confirmed ID yet.
 
     def message_nodes(self, parent):
         for node in dict.fromkeys(self.children(parent)):

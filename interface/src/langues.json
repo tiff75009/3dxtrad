@@ -1,0 +1,1353 @@
+{
+  "Ma langue": [
+    "My language",
+    "Mi idioma",
+    "Мой язык",
+    "La mia lingua",
+    "Meine Sprache"
+  ],
+  "Langue de l’interface et de tes messages.": [
+    "Language for the interface and your messages.",
+    "Idioma de la interfaz y de tus mensajes.",
+    "Язык интерфейса и твоих сообщений.",
+    "Lingua dell’interfaccia e dei tuoi messaggi.",
+    "Sprache der Oberfläche und deiner Nachrichten."
+  ],
+  "Langue du chat": [
+    "Chat language",
+    "Idioma del chat",
+    "Язык чата",
+    "Lingua della chat",
+    "Chatsprache"
+  ],
+  "Langue du chat par défaut": [
+    "Default chat language",
+    "Idioma predeterminado del chat",
+    "Язык чата по умолчанию",
+    "Lingua predefinita della chat",
+    "Standard-Chatsprache"
+  ],
+  "Tu peux choisir une autre langue dans chaque discussion.": [
+    "You can choose a different language for each chat.",
+    "Puedes elegir otro idioma para cada conversación.",
+    "Для каждого чата можно выбрать свой язык.",
+    "Puoi scegliere una lingua diversa per ogni chat.",
+    "Für jeden Chat kannst du eine andere Sprache wählen."
+  ],
+  "Répondre en citant": [
+    "Reply with quote",
+    "Responder con cita",
+    "Ответить с цитатой",
+    "Rispondi con citazione",
+    "Mit Zitat antworten"
+  ],
+  "Voir le profil": [
+    "View profile",
+    "Ver perfil",
+    "Открыть профиль",
+    "Mostra profilo",
+    "Profil ansehen"
+  ],
+  "Traduction en cours…": [
+    "Translating…",
+    "Traduciendo…",
+    "Перевод…",
+    "Traduzione in corso…",
+    "Wird übersetzt…"
+  ],
+  "Traduire ce message": [
+    "Translate this message",
+    "Traducir este mensaje",
+    "Перевести сообщение",
+    "Traduci questo messaggio",
+    "Nachricht übersetzen"
+  ],
+  "Rejoins une room dans 3DXChat.": [
+    "Join a room in 3DXChat.",
+    "Entra en una sala de 3DXChat.",
+    "Войди в комнату в 3DXChat.",
+    "Entra in una stanza in 3DXChat.",
+    "Betritt einen Raum in 3DXChat."
+  ],
+  "Moteur indisponible. Lance Installer.cmd.": [
+    "Engine unavailable. Run Installer.cmd.",
+    "Motor no disponible. Ejecuta Installer.cmd.",
+    "Модуль недоступен. Запусти Installer.cmd.",
+    "Motore non disponibile. Avvia Installer.cmd.",
+    "Übersetzungsmodul fehlt. Starte Installer.cmd."
+  ],
+  "Le moteur de traduction est indisponible.": [
+    "The translation engine is unavailable.",
+    "El motor de traducción no está disponible.",
+    "Модуль перевода недоступен.",
+    "Il motore di traduzione non è disponibile.",
+    "Das Übersetzungsmodul ist nicht verfügbar."
+  ],
+  "Le moteur de 3dxtrad est indisponible.": [
+    "The 3dxtrad engine is unavailable.",
+    "El motor de 3dxtrad no está disponible.",
+    "Модуль 3dxtrad недоступен.",
+    "Il motore di 3dxtrad non è disponibile.",
+    "Das 3dxtrad-Modul ist nicht verfügbar."
+  ],
+  "Le moteur de 3dxtrad est arrêté.": [
+    "The 3dxtrad engine stopped.",
+    "El motor de 3dxtrad se ha detenido.",
+    "Модуль 3dxtrad остановлен.",
+    "Il motore di 3dxtrad si è arrestato.",
+    "Das 3dxtrad-Modul wurde beendet."
+  ],
+  "Le moteur est arrêté. Relance le traducteur.": [
+    "The engine stopped. Restart 3dxtrad.",
+    "El motor se ha detenido. Reinicia 3dxtrad.",
+    "Модуль остановлен. Перезапусти 3dxtrad.",
+    "Il motore si è arrestato. Riavvia 3dxtrad.",
+    "Das Modul wurde beendet. Starte 3dxtrad neu."
+  ],
+  "Impossible de lancer l’installateur. Tu peux réessayer ou télécharger le fichier sur GitHub.": [
+    "Could not start the installer. Try again or download it from GitHub.",
+    "No se pudo iniciar el instalador. Reintenta o descárgalo de GitHub.",
+    "Не удалось запустить установщик. Повтори попытку или скачай его с GitHub.",
+    "Impossibile avviare il programma di installazione. Riprova o scaricalo da GitHub.",
+    "Das Installationsprogramm konnte nicht starten. Versuche es erneut oder lade es von GitHub herunter."
+  ],
+  "Reviens au panneau pour envoyer ce brouillon.": [
+    "Return to 3dxtrad to send this draft.",
+    "Vuelve a 3dxtrad para enviar este borrador.",
+    "Вернись в 3dxtrad, чтобы отправить черновик.",
+    "Torna a 3dxtrad per inviare la bozza.",
+    "Kehre zu 3dxtrad zurück, um den Entwurf zu senden."
+  ],
+  "Ouvre la discussion choisie dans 3DXChat.": [
+    "Open the selected chat in 3DXChat.",
+    "Abre en 3DXChat la conversación seleccionada.",
+    "Открой выбранный чат в 3DXChat.",
+    "Apri la chat selezionata in 3DXChat.",
+    "Öffne den ausgewählten Chat in 3DXChat."
+  ],
+  "Émojis": [
+    "Emoji",
+    "Emojis",
+    "Эмодзи",
+    "Emoji",
+    "Emojis"
+  ],
+  "Extras": [
+    "Extras",
+    "Extras",
+    "Дополнения",
+    "Extra",
+    "Extras"
+  ],
+  "Rechercher…": [
+    "Search…",
+    "Buscar…",
+    "Поиск…",
+    "Cerca…",
+    "Suchen…"
+  ],
+  "Fermer l’onglet": [
+    "Close tab",
+    "Cerrar pestaña",
+    "Закрыть вкладку",
+    "Chiudi scheda",
+    "Tab schließen"
+  ],
+  "Actif dans le jeu": [
+    "Active in game",
+    "Activo en el juego",
+    "Активен в игре",
+    "Attivo nel gioco",
+    "Im Spiel aktiv"
+  ],
+  "Live activé": [
+    "Live enabled",
+    "Traducción en directo activa",
+    "Автоперевод включён",
+    "Traduzione automatica attiva",
+    "Live-Übersetzung aktiv"
+  ],
+  "Non lus": [
+    "Unread",
+    "Sin leer",
+    "Непрочитанные",
+    "Non letti",
+    "Ungelesen"
+  ],
+  "Messages privés": [
+    "Private messages",
+    "Mensajes privados",
+    "Личные сообщения",
+    "Messaggi privati",
+    "Private Nachrichten"
+  ],
+  "Désactiver la traduction automatique de cet onglet": [
+    "Turn off automatic translation in this tab",
+    "Desactivar la traducción automática en esta pestaña",
+    "Отключить автоперевод на этой вкладке",
+    "Disattiva la traduzione automatica in questa scheda",
+    "Automatische Übersetzung für diesen Tab ausschalten"
+  ],
+  "Activer la traduction automatique de cet onglet": [
+    "Turn on automatic translation in this tab",
+    "Activar la traducción automática en esta pestaña",
+    "Включить автоперевод на этой вкладке",
+    "Attiva la traduzione automatica in questa scheda",
+    "Automatische Übersetzung für diesen Tab einschalten"
+  ],
+  "Mise à jour de 3dxtrad disponible": [
+    "3dxtrad update available",
+    "Actualización de 3dxtrad disponible",
+    "Доступно обновление 3dxtrad",
+    "Aggiornamento di 3dxtrad disponibile",
+    "Update für 3dxtrad verfügbar"
+  ],
+  "Paramètres": [
+    "Settings",
+    "Ajustes",
+    "Настройки",
+    "Impostazioni",
+    "Einstellungen"
+  ],
+  "Réduire · Ctrl+Alt+R pour rouvrir": [
+    "Minimize · Ctrl+Alt+R to reopen",
+    "Minimizar · Ctrl+Alt+R para reabrir",
+    "Свернуть · Ctrl+Alt+R для открытия",
+    "Riduci a icona · Ctrl+Alt+R per riaprire",
+    "Minimieren · Ctrl+Alt+R zum Öffnen"
+  ],
+  "Fermer": [
+    "Close",
+    "Cerrar",
+    "Закрыть",
+    "Chiudi",
+    "Schließen"
+  ],
+  "En arrière-plan": [
+    "In background",
+    "En segundo plano",
+    "В фоне",
+    "In secondo piano",
+    "Im Hintergrund"
+  ],
+  "Tout traduire": [
+    "Translate all",
+    "Traducir todo",
+    "Перевести всё",
+    "Traduci tutto",
+    "Alles übersetzen"
+  ],
+  "Traduire les messages restants": [
+    "Translate remaining messages",
+    "Traducir los mensajes restantes",
+    "Перевести оставшиеся сообщения",
+    "Traduci i messaggi rimanenti",
+    "Übrige Nachrichten übersetzen"
+  ],
+  "Retirer la citation": [
+    "Remove quote",
+    "Quitar la cita",
+    "Убрать цитату",
+    "Rimuovi citazione",
+    "Zitat entfernen"
+  ],
+  "Réessayer la traduction": [
+    "Retry translation",
+    "Reintentar traducción",
+    "Повторить перевод",
+    "Riprova traduzione",
+    "Übersetzung wiederholen"
+  ],
+  "Préparation…": [
+    "Preparing…",
+    "Preparando…",
+    "Подготовка…",
+    "Preparazione…",
+    "Wird vorbereitet…"
+  ],
+  "Envoi non confirmé": [
+    "Send not confirmed",
+    "Envío sin confirmar",
+    "Отправка не подтверждена",
+    "Invio non confermato",
+    "Senden nicht bestätigt"
+  ],
+  "Récupérer le texte": [
+    "Restore draft",
+    "Recuperar borrador",
+    "Восстановить черновик",
+    "Ripristina bozza",
+    "Entwurf wiederherstellen"
+  ],
+  "Vérifie le chat du jeu avant de renvoyer le message.": [
+    "Check the game chat before resending.",
+    "Revisa el chat del juego antes de reenviar.",
+    "Проверь чат игры перед повторной отправкой.",
+    "Controlla la chat di gioco prima di inviare di nuovo.",
+    "Prüfe den Spielchat vor dem erneuten Senden."
+  ],
+  "Le texte reste disponible. Termine ton brouillon en cours.": [
+    "Your text is saved. Finish your current draft.",
+    "El texto está guardado. Termina tu borrador actual.",
+    "Текст сохранён. Закончи текущий черновик.",
+    "Il testo è salvato. Finisci la bozza attuale.",
+    "Der Text ist gespeichert. Schließe deinen aktuellen Entwurf ab."
+  ],
+  "Brouillon d’un autre MP.": [
+    "Draft from another private chat.",
+    "Borrador de otro chat privado.",
+    "Черновик из другого личного чата.",
+    "Bozza di un’altra chat privata.",
+    "Entwurf aus einem anderen privaten Chat."
+  ],
+  "Retirer cet émoji": [
+    "Remove emoji",
+    "Quitar emoji",
+    "Убрать эмодзи",
+    "Rimuovi emoji",
+    "Emoji entfernen"
+  ],
+  "En attente des messages de la room": [
+    "Waiting for room messages",
+    "Esperando mensajes de la sala",
+    "Ожидание сообщений комнаты",
+    "In attesa dei messaggi della stanza",
+    "Warte auf Nachrichten aus dem Raum"
+  ],
+  "Écris le premier message": [
+    "Write the first message",
+    "Escribe el primer mensaje",
+    "Напиши первое сообщение",
+    "Scrivi il primo messaggio",
+    "Schreib die erste Nachricht"
+  ],
+  "Aller au dernier message": [
+    "Go to latest message",
+    "Ir al último mensaje",
+    "К последнему сообщению",
+    "Vai all’ultimo messaggio",
+    "Zur neuesten Nachricht"
+  ],
+  "Ton de mes messages": [
+    "Tone of my messages",
+    "Tono de mis mensajes",
+    "Тон моих сообщений",
+    "Tono dei miei messaggi",
+    "Ton meiner Nachrichten"
+  ],
+  "Abrégé": [
+    "Concise",
+    "Breve",
+    "Краткий",
+    "Sintetico",
+    "Kurz"
+  ],
+  "Naturel": [
+    "Natural",
+    "Natural",
+    "Естественный",
+    "Naturale",
+    "Natürlich"
+  ],
+  "Familier": [
+    "Casual",
+    "Informal",
+    "Неформальный",
+    "Informale",
+    "Locker"
+  ],
+  "Soutenu": [
+    "Formal",
+    "Formal",
+    "Формальный",
+    "Formale",
+    "Förmlich"
+  ],
+  "Abréviations courantes, sans point final ajouté.": [
+    "Common abbreviations, with no added final period.",
+    "Abreviaturas comunes, sin añadir punto final.",
+    "Распространённые сокращения, без добавления точки в конце.",
+    "Abbreviazioni comuni, senza aggiungere il punto finale.",
+    "Gängige Abkürzungen ohne zusätzlichen Schlusspunkt."
+  ],
+  "Style conversationnel, sans point final ajouté.": [
+    "Conversational style with no added final period.",
+    "Estilo conversacional, sin añadir punto final.",
+    "Разговорный стиль, без добавления точки в конце.",
+    "Stile colloquiale, senza aggiungere il punto finale.",
+    "Gesprächsstil ohne zusätzlichen Schlusspunkt."
+  ],
+  "Ton détendu, sans point final ajouté.": [
+    "Relaxed tone with no added final period.",
+    "Tono relajado, sin añadir punto final.",
+    "Непринуждённый тон, без добавления точки в конце.",
+    "Tono rilassato, senza aggiungere il punto finale.",
+    "Lockerer Ton ohne zusätzlichen Schlusspunkt."
+  ],
+  "Formulations courtoises et ponctuation standard.": [
+    "Polite wording and standard punctuation.",
+    "Redacción cortés y puntuación estándar.",
+    "Вежливые формулировки и стандартная пунктуация.",
+    "Formulazioni cortesi e punteggiatura standard.",
+    "Höfliche Formulierungen und übliche Zeichensetzung."
+  ],
+  "Mises à jour de 3dxtrad": [
+    "3dxtrad updates",
+    "Actualizaciones de 3dxtrad",
+    "Обновления 3dxtrad",
+    "Aggiornamenti di 3dxtrad",
+    "3dxtrad-Updates"
+  ],
+  "Recherche automatique au démarrage.": [
+    "Checked automatically at startup.",
+    "Se comprueba al iniciar.",
+    "Автоматическая проверка при запуске.",
+    "Controllo automatico all’avvio.",
+    "Automatische Prüfung beim Start."
+  ],
+  "Recherche d’une nouvelle version…": [
+    "Checking for updates…",
+    "Buscando actualizaciones…",
+    "Проверка обновлений…",
+    "Ricerca aggiornamenti…",
+    "Suche nach Updates…"
+  ],
+  "Connexion au serveur de téléchargement…": [
+    "Connecting to the download server…",
+    "Conectando al servidor de descarga…",
+    "Подключение к серверу загрузки…",
+    "Connessione al server di download…",
+    "Verbindung zum Downloadserver…"
+  ],
+  "Vérification de l’installateur…": [
+    "Verifying installer…",
+    "Verificando el instalador…",
+    "Проверка установщика…",
+    "Verifica del programma di installazione…",
+    "Installationsprogramm wird geprüft…"
+  ],
+  "Téléchargement de la mise à jour": [
+    "Downloading the update",
+    "Descargando la actualización",
+    "Загрузка обновления",
+    "Download dell’aggiornamento",
+    "Update wird heruntergeladen"
+  ],
+  "Installation et relance de 3dxtrad…": [
+    "Installing and restarting 3dxtrad…",
+    "Instalando y reiniciando 3dxtrad…",
+    "Установка и перезапуск 3dxtrad…",
+    "Installazione e riavvio di 3dxtrad…",
+    "3dxtrad wird installiert und neu gestartet…"
+  ],
+  "Ta version est à jour.": [
+    "You’re up to date.",
+    "Tu versión está al día.",
+    "У тебя последняя версия.",
+    "La tua versione è aggiornata.",
+    "Deine Version ist aktuell."
+  ],
+  "Mise à jour disponible": [
+    "Update available",
+    "Actualización disponible",
+    "Доступно обновление",
+    "Aggiornamento disponibile",
+    "Update verfügbar"
+  ],
+  "Installer et relancer": [
+    "Install and restart",
+    "Instalar y reiniciar",
+    "Установить и перезапустить",
+    "Installa e riavvia",
+    "Installieren und neu starten"
+  ],
+  "Voir la publication GitHub ↗": [
+    "View GitHub release ↗",
+    "Ver publicación en GitHub ↗",
+    "Открыть выпуск на GitHub ↗",
+    "Vedi la versione su GitHub ↗",
+    "GitHub-Release ansehen ↗"
+  ],
+  "Voir la dernière publication GitHub ↗": [
+    "View latest GitHub release ↗",
+    "Ver última publicación en GitHub ↗",
+    "Открыть последний выпуск на GitHub ↗",
+    "Vedi l’ultima versione su GitHub ↗",
+    "Neuestes GitHub-Release ansehen ↗"
+  ],
+  "Vérifier à nouveau": [
+    "Check again",
+    "Volver a comprobar",
+    "Проверить ещё раз",
+    "Controlla di nuovo",
+    "Erneut prüfen"
+  ],
+  "Interface": [
+    "Interface",
+    "Interfaz",
+    "Интерфейс",
+    "Interfaccia",
+    "Oberfläche"
+  ],
+  "Apparence": [
+    "Appearance",
+    "Apariencia",
+    "Оформление",
+    "Aspetto",
+    "Design"
+  ],
+  "Traduction": [
+    "Translation",
+    "Traducción",
+    "Перевод",
+    "Traduzione",
+    "Übersetzung"
+  ],
+  "Mises à jour": [
+    "Updates",
+    "Actualizaciones",
+    "Обновления",
+    "Aggiornamenti",
+    "Updates"
+  ],
+  "Version": [
+    "Version",
+    "Versión",
+    "Версия",
+    "Versione",
+    "Version"
+  ],
+  "Réinitialiser": [
+    "Reset",
+    "Restablecer",
+    "Сбросить",
+    "Ripristina",
+    "Zurücksetzen"
+  ],
+  "Fond": [
+    "Background",
+    "Fondo",
+    "Фон",
+    "Sfondo",
+    "Hintergrund"
+  ],
+  "Accent": [
+    "Accent",
+    "Acento",
+    "Акцент",
+    "Accento",
+    "Akzent"
+  ],
+  "Messages reçus": [
+    "Received messages",
+    "Mensajes recibidos",
+    "Входящие сообщения",
+    "Messaggi ricevuti",
+    "Empfangene Nachrichten"
+  ],
+  "Mes messages": [
+    "My messages",
+    "Mis mensajes",
+    "Мои сообщения",
+    "I miei messaggi",
+    "Meine Nachrichten"
+  ],
+  "Transparence": [
+    "Transparency",
+    "Transparencia",
+    "Прозрачность",
+    "Trasparenza",
+    "Transparenz"
+  ],
+  "Message reçu": [
+    "Received message",
+    "Mensaje recibido",
+    "Входящее сообщение",
+    "Messaggio ricevuto",
+    "Empfangene Nachricht"
+  ],
+  "Ma réponse": [
+    "My reply",
+    "Mi respuesta",
+    "Мой ответ",
+    "La mia risposta",
+    "Meine Antwort"
+  ],
+  "Retour au chat": [
+    "Back to chat",
+    "Volver al chat",
+    "Назад в чат",
+    "Torna alla chat",
+    "Zurück zum Chat"
+  ],
+  "Position des onglets": [
+    "Tab position",
+    "Posición de las pestañas",
+    "Расположение вкладок",
+    "Posizione delle schede",
+    "Tab-Position"
+  ],
+  "À gauche": [
+    "Left",
+    "Izquierda",
+    "Слева",
+    "A sinistra",
+    "Links"
+  ],
+  "À droite": [
+    "Right",
+    "Derecha",
+    "Справа",
+    "A destra",
+    "Rechts"
+  ],
+  "Clignotement du Local": [
+    "Room chat alerts",
+    "Avisos del chat local",
+    "Уведомления чата комнаты",
+    "Avvisi della chat locale",
+    "Raumchat-Hinweise"
+  ],
+  "Le compteur de non-lus reste visible.": [
+    "The unread count stays visible.",
+    "El contador de mensajes sin leer sigue visible.",
+    "Счётчик непрочитанных остаётся видимым.",
+    "Il contatore dei non letti rimane visibile.",
+    "Der Zähler für ungelesene Nachrichten bleibt sichtbar."
+  ],
+  "Moteur de traduction": [
+    "Translation engine",
+    "Motor de traducción",
+    "Модуль перевода",
+    "Motore di traduzione",
+    "Übersetzungsmodul"
+  ],
+  "Sur ce PC": [
+    "On this PC",
+    "En este PC",
+    "На этом ПК",
+    "Su questo PC",
+    "Auf diesem PC"
+  ],
+  "Modèle OpenAI": [
+    "OpenAI model",
+    "Modelo de OpenAI",
+    "Модель OpenAI",
+    "Modello OpenAI",
+    "OpenAI-Modell"
+  ],
+  "Modèle personnalisé": [
+    "Custom model",
+    "Modelo personalizado",
+    "Другая модель",
+    "Modello personalizzato",
+    "Benutzerdefiniertes Modell"
+  ],
+  "Identifiant personnalisé": [
+    "Custom ID",
+    "Identificador personalizado",
+    "Свой идентификатор",
+    "ID personalizzato",
+    "Eigene Modell-ID"
+  ],
+  "Identifiant du modèle": [
+    "Model ID",
+    "Identificador del modelo",
+    "Идентификатор модели",
+    "ID del modello",
+    "Modell-ID"
+  ],
+  "Clé API": [
+    "API key",
+    "Clave API",
+    "Ключ API",
+    "Chiave API",
+    "API-Schlüssel"
+  ],
+  "Retrait à l’enregistrement": [
+    "Removed when saved",
+    "Se elimina al guardar",
+    "Будет удалён при сохранении",
+    "Rimossa al salvataggio",
+    "Wird beim Speichern entfernt"
+  ],
+  "Configurée": [
+    "Configured",
+    "Configurada",
+    "Настроен",
+    "Configurata",
+    "Eingerichtet"
+  ],
+  "Remplacer la clé…": [
+    "Replace key…",
+    "Reemplazar clave…",
+    "Заменить ключ…",
+    "Sostituisci chiave…",
+    "Schlüssel ersetzen…"
+  ],
+  "Garder": [
+    "Keep",
+    "Conservar",
+    "Сохранить",
+    "Mantieni",
+    "Behalten"
+  ],
+  "Retirer": [
+    "Remove",
+    "Quitar",
+    "Удалить",
+    "Rimuovi",
+    "Entfernen"
+  ],
+  "Les textes sont envoyés à OpenAI et utilisent ton quota API.": [
+    "Messages are sent to OpenAI and use your API quota.",
+    "Los mensajes se envían a OpenAI y consumen tu cuota de API.",
+    "Сообщения отправляются в OpenAI и расходуют квоту API.",
+    "I messaggi vengono inviati a OpenAI e usano la tua quota API.",
+    "Nachrichten gehen an OpenAI und verbrauchen dein API-Kontingent."
+  ],
+  "Historique en Live": [
+    "Translate history in Live mode",
+    "Traducir historial en directo",
+    "Автоперевод истории",
+    "Traduci la cronologia in Live",
+    "Verlauf im Live-Modus übersetzen"
+  ],
+  "Traduit aussi les messages déjà chargés.": [
+    "Also translates messages already loaded.",
+    "También traduce los mensajes ya cargados.",
+    "Переводит и уже загруженные сообщения.",
+    "Traduce anche i messaggi già caricati.",
+    "Übersetzt auch bereits geladene Nachrichten."
+  ],
+  "Clé OpenAI": [
+    "OpenAI key",
+    "Clave de OpenAI",
+    "Ключ OpenAI",
+    "Chiave OpenAI",
+    "OpenAI-Schlüssel"
+  ],
+  "La clé sera retirée à l’enregistrement.": [
+    "The key will be removed when you save.",
+    "La clave se eliminará al guardar.",
+    "Ключ будет удалён при сохранении.",
+    "La chiave verrà rimossa al salvataggio.",
+    "Der Schlüssel wird beim Speichern entfernt."
+  ],
+  "Enregistrement…": [
+    "Saving…",
+    "Guardando…",
+    "Сохранение…",
+    "Salvataggio…",
+    "Wird gespeichert…"
+  ],
+  "Enregistrer": [
+    "Save",
+    "Guardar",
+    "Сохранить",
+    "Salva",
+    "Speichern"
+  ],
+  "Annuler": [
+    "Cancel",
+    "Cancelar",
+    "Отмена",
+    "Annulla",
+    "Abbrechen"
+  ],
+  "Émojis de 3DXChat": [
+    "3DXChat emoji",
+    "Emojis de 3DXChat",
+    "Эмодзи 3DXChat",
+    "Emoji di 3DXChat",
+    "3DXChat-Emojis"
+  ],
+  "Écrire dans le Local…": [
+    "Write in room chat…",
+    "Escribe en el chat local…",
+    "Напиши в чат комнаты…",
+    "Scrivi nella chat locale…",
+    "Im Raumchat schreiben…"
+  ],
+  "Écris ton message…": [
+    "Write your message…",
+    "Escribe tu mensaje…",
+    "Напиши сообщение…",
+    "Scrivi il tuo messaggio…",
+    "Nachricht schreiben…"
+  ],
+  "Lancer les dés · Entrée": [
+    "Roll dice · Enter",
+    "Tirar los dados · Intro",
+    "Бросить кубик · Enter",
+    "Lancia i dadi · Invio",
+    "Würfeln · Eingabe"
+  ],
+  "Traduire et envoyer · Entrée": [
+    "Translate and send · Enter",
+    "Traducir y enviar · Intro",
+    "Перевести и отправить · Enter",
+    "Traduci e invia · Invio",
+    "Übersetzen und senden · Eingabe"
+  ],
+  "Envoyer · Entrée": [
+    "Send · Enter",
+    "Enviar · Intro",
+    "Отправить · Enter",
+    "Invia · Invio",
+    "Senden · Eingabe"
+  ],
+  "Local": [
+    "Room chat",
+    "Chat local",
+    "Чат комнаты",
+    "Chat locale",
+    "Raumchat"
+  ],
+  "Live": [
+    "Live",
+    "En directo",
+    "Автоперевод",
+    "In diretta",
+    "Live"
+  ],
+  "Connexion à 3DXChat…": [
+    "Connecting to 3DXChat…",
+    "Conectando a 3DXChat…",
+    "Подключение к 3DXChat…",
+    "Connessione a 3DXChat…",
+    "Verbindung mit 3DXChat…"
+  ],
+  "Ouvre 3DXChat et rejoins une room.": [
+    "Open 3DXChat and join a room.",
+    "Abre 3DXChat y entra en una sala.",
+    "Открой 3DXChat и войди в комнату.",
+    "Apri 3DXChat ed entra in una stanza.",
+    "Öffne 3DXChat und betritt einen Raum."
+  ],
+  "Cache sur disque indisponible. Les traductions restent en mémoire.": [
+    "Disk cache unavailable. Translations are kept in memory.",
+    "Caché en disco no disponible. Las traducciones se guardan en memoria.",
+    "Кэш на диске недоступен. Переводы сохраняются в памяти.",
+    "Cache su disco non disponibile. Le traduzioni restano in memoria.",
+    "Datenträger-Cache nicht verfügbar. Übersetzungen bleiben im Arbeitsspeicher."
+  ],
+  "L’envoi précédent est encore en cours.": [
+    "The previous message is still being sent.",
+    "El mensaje anterior aún se está enviando.",
+    "Предыдущее сообщение ещё отправляется.",
+    "Il messaggio precedente è ancora in fase di invio.",
+    "Die vorige Nachricht wird noch gesendet."
+  ],
+  "Écris un message ou ajoute un émoji.": [
+    "Write a message or add an emoji.",
+    "Escribe un mensaje o añade un emoji.",
+    "Напиши сообщение или добавь эмодзи.",
+    "Scrivi un messaggio o aggiungi un emoji.",
+    "Schreib eine Nachricht oder füge ein Emoji hinzu."
+  ],
+  "Cette discussion n’est plus ouverte dans le jeu.": [
+    "This chat is no longer open in the game.",
+    "Esta conversación ya no está abierta en el juego.",
+    "Этот чат больше не открыт в игре.",
+    "Questa chat non è più aperta nel gioco.",
+    "Dieser Chat ist im Spiel nicht mehr geöffnet."
+  ],
+  "Cette citation n’est pas disponible pour ce message.": [
+    "This message cannot be quoted.",
+    "No se puede citar este mensaje.",
+    "Это сообщение нельзя процитировать.",
+    "Questo messaggio non può essere citato.",
+    "Diese Nachricht lässt sich nicht zitieren."
+  ],
+  "OpenAI indisponible. Nouvelle tentative en cours.": [
+    "OpenAI is unavailable. Retrying…",
+    "OpenAI no está disponible. Reintentando…",
+    "OpenAI недоступен. Повторяем попытку…",
+    "OpenAI non è disponibile. Nuovo tentativo…",
+    "OpenAI ist nicht verfügbar. Neuer Versuch…"
+  ],
+  "La traduction est vide ou commence par une commande du jeu.": [
+    "The translation is empty or starts with a game command.",
+    "La traducción está vacía o empieza con un comando del juego.",
+    "Перевод пуст или начинается с игровой команды.",
+    "La traduzione è vuota o inizia con un comando di gioco.",
+    "Die Übersetzung ist leer oder beginnt mit einem Spielbefehl."
+  ],
+  "Une action est déjà en cours dans 3DXChat.": [
+    "An action is already in progress in 3DXChat.",
+    "Ya hay una acción en curso en 3DXChat.",
+    "В 3DXChat уже выполняется действие.",
+    "C’è già un’azione in corso in 3DXChat.",
+    "In 3DXChat läuft bereits eine Aktion."
+  ],
+  "Ouvre cette discussion dans 3DXChat.": [
+    "Open this chat in 3DXChat.",
+    "Abre esta conversación en 3DXChat.",
+    "Открой этот чат в 3DXChat.",
+    "Apri questa chat in 3DXChat.",
+    "Öffne diesen Chat in 3DXChat."
+  ],
+  "Le joueur de ce message n’est plus identifiable.": [
+    "The author of this message can no longer be identified.",
+    "Ya no se puede identificar al autor del mensaje.",
+    "Не удалось определить автора сообщения.",
+    "Non è più possibile identificare l’autore del messaggio.",
+    "Der Verfasser der Nachricht lässt sich nicht mehr ermitteln."
+  ],
+  "3DXChat doit être au premier plan pour ouvrir un profil.": [
+    "Bring 3DXChat to the foreground to open a profile.",
+    "Pon 3DXChat en primer plano para abrir un perfil.",
+    "Переключись на 3DXChat, чтобы открыть профиль.",
+    "Porta 3DXChat in primo piano per aprire un profilo.",
+    "Hole 3DXChat in den Vordergrund, um ein Profil zu öffnen."
+  ],
+  "3DXChat n’a pas affiché le menu Profil du joueur.": [
+    "3DXChat did not show the player’s profile menu.",
+    "3DXChat no mostró el menú del perfil del jugador.",
+    "3DXChat не показал меню профиля игрока.",
+    "3DXChat non ha mostrato il menu del profilo del giocatore.",
+    "3DXChat hat das Profilmenü des Spielers nicht angezeigt."
+  ],
+  "Le menu du jeu affiche un autre joueur. Ferme-le et réessaie.": [
+    "The game menu shows a different player. Close it and try again.",
+    "El menú muestra a otro jugador. Ciérralo y vuelve a intentarlo.",
+    "В меню открыт другой игрок. Закрой меню и повтори попытку.",
+    "Il menu mostra un altro giocatore. Chiudilo e riprova.",
+    "Das Spielmenü zeigt einen anderen Spieler. Schließe es und versuche es erneut."
+  ],
+  "L’onglet Local n’est pas visible dans le jeu.": [
+    "The room chat tab is not visible in the game.",
+    "La pestaña del chat local no está visible en el juego.",
+    "Вкладка чата комнаты не видна в игре.",
+    "La scheda della chat locale non è visibile nel gioco.",
+    "Der Raumchat-Tab ist im Spiel nicht sichtbar."
+  ],
+  "Le message n’est plus visible dans le Local de 3DXChat.": [
+    "The message is no longer visible in the 3DXChat room chat.",
+    "El mensaje ya no está visible en el chat local de 3DXChat.",
+    "Сообщение больше не видно в чате комнаты 3DXChat.",
+    "Il messaggio non è più visibile nella chat locale di 3DXChat.",
+    "Die Nachricht ist im Raumchat von 3DXChat nicht mehr sichtbar."
+  ],
+  "L’onglet du joueur n’est pas visible dans le jeu.": [
+    "The player’s tab is not visible in the game.",
+    "La pestaña del jugador no está visible en el juego.",
+    "Вкладка игрока не видна в игре.",
+    "La scheda del giocatore non è visibile nel gioco.",
+    "Der Tab des Spielers ist im Spiel nicht sichtbar."
+  ],
+  "L’envoi a expiré. Ton brouillon est conservé.": [
+    "Sending timed out. Your draft was kept.",
+    "Se agotó el tiempo de envío. Se guardó tu borrador.",
+    "Время отправки истекло. Черновик сохранён.",
+    "Tempo di invio scaduto. La bozza è stata conservata.",
+    "Zeitüberschreitung beim Senden. Dein Entwurf wurde gespeichert."
+  ],
+  "3DXChat n’a pas activé la citation. Le brouillon a été gardé.": [
+    "3DXChat did not select the quote. Your draft was kept.",
+    "3DXChat no seleccionó la cita. Se guardó tu borrador.",
+    "3DXChat не выбрал цитату. Черновик сохранён.",
+    "3DXChat non ha selezionato la citazione. La bozza è stata conservata.",
+    "3DXChat hat das Zitat nicht ausgewählt. Dein Entwurf wurde gespeichert."
+  ],
+  "3DXChat n’a pas validé le texte. Le brouillon a été gardé.": [
+    "3DXChat did not submit the text. Your draft was kept.",
+    "3DXChat no envió el texto. Se guardó tu borrador.",
+    "3DXChat не отправил текст. Черновик сохранён.",
+    "3DXChat non ha inviato il testo. La bozza è stata conservata.",
+    "3DXChat hat den Text nicht gesendet. Dein Entwurf wurde gespeichert."
+  ],
+  "Le canal a changé. Ton brouillon est conservé.": [
+    "The chat changed. Your draft was kept.",
+    "El chat cambió. Se guardó tu borrador.",
+    "Чат сменился. Черновик сохранён.",
+    "La chat è cambiata. La bozza è stata conservata.",
+    "Der Chat wurde gewechselt. Dein Entwurf wurde gespeichert."
+  ],
+  "Relâche Entrée pour laisser 3DXChat valider le message.": [
+    "Release Enter so 3DXChat can send the message.",
+    "Suelta Intro para que 3DXChat pueda enviar el mensaje.",
+    "Отпусти Enter, чтобы 3DXChat отправил сообщение.",
+    "Rilascia Invio per consentire a 3DXChat di inviare il messaggio.",
+    "Lass die Eingabetaste los, damit 3DXChat die Nachricht senden kann."
+  ],
+  "Ctrl+Alt+R est déjà pris.": [
+    "Ctrl+Alt+R is already in use.",
+    "Ctrl+Alt+R ya está en uso.",
+    "Ctrl+Alt+R уже используется.",
+    "Ctrl+Alt+R è già in uso.",
+    "Strg+Alt+R wird bereits verwendet."
+  ],
+  "Le jeu a perdu le premier plan ou une touche est encore enfoncée.": [
+    "The game lost focus or a key is still held down.",
+    "El juego perdió el foco o hay una tecla pulsada.",
+    "Игра потеряла фокус или клавиша всё ещё нажата.",
+    "Il gioco ha perso il focus o un tasto è ancora premuto.",
+    "Das Spiel hat den Fokus verloren oder eine Taste ist noch gedrückt."
+  ],
+  "Windows a bloqué la saisie. Vérifie que le jeu et l’outil ont les mêmes droits.": [
+    "Windows blocked input. Check that the game and 3dxtrad have the same permissions.",
+    "Windows bloqueó la entrada. Comprueba que el juego y 3dxtrad tengan los mismos permisos.",
+    "Windows заблокировала ввод. Проверь, что игра и 3dxtrad запущены с одинаковыми правами.",
+    "Windows ha bloccato l’input. Verifica che il gioco e 3dxtrad abbiano gli stessi permessi.",
+    "Windows hat die Eingabe blockiert. Prüfe, ob das Spiel und 3dxtrad dieselben Rechte haben."
+  ],
+  "3DXChat a perdu le premier plan.": [
+    "3DXChat lost focus.",
+    "3DXChat perdió el foco.",
+    "3DXChat потерял фокус.",
+    "3DXChat ha perso il focus.",
+    "3DXChat hat den Fokus verloren."
+  ],
+  "Cette partie du chat de 3DXChat est masquée.": [
+    "This area of the 3DXChat chat is covered.",
+    "Esta parte del chat de 3DXChat está tapada.",
+    "Эта часть чата 3DXChat перекрыта.",
+    "Questa parte della chat di 3DXChat è coperta.",
+    "Dieser Bereich des 3DXChat-Chats ist verdeckt."
+  ],
+  "Le canal actif a changé ou n’est plus visible.": [
+    "The active chat changed or is no longer visible.",
+    "El chat activo cambió o ya no está visible.",
+    "Активный чат сменился или больше не виден.",
+    "La chat attiva è cambiata o non è più visibile.",
+    "Der aktive Chat wurde gewechselt oder ist nicht mehr sichtbar."
+  ],
+  "L’onglet du canal est introuvable dans 3DXChat.": [
+    "Could not find the chat tab in 3DXChat.",
+    "No se encontró la pestaña del chat en 3DXChat.",
+    "Не удалось найти вкладку чата в 3DXChat.",
+    "Impossibile trovare la scheda della chat in 3DXChat.",
+    "Der Chat-Tab wurde in 3DXChat nicht gefunden."
+  ],
+  "Une autre citation est déjà active dans 3DXChat.": [
+    "A different quote is already selected in 3DXChat.",
+    "Ya hay otra cita seleccionada en 3DXChat.",
+    "В 3DXChat уже выбрана другая цитата.",
+    "In 3DXChat è già selezionata un’altra citazione.",
+    "In 3DXChat ist bereits ein anderes Zitat ausgewählt."
+  ],
+  "Le champ de 3DXChat doit être vide. Ton brouillon est conservé ici.": [
+    "The 3DXChat input must be empty. Your draft is kept here.",
+    "El campo de 3DXChat debe estar vacío. Tu borrador se conserva aquí.",
+    "Поле ввода 3DXChat должно быть пустым. Черновик сохранён здесь.",
+    "Il campo di 3DXChat deve essere vuoto. La bozza è conservata qui.",
+    "Das Eingabefeld in 3DXChat muss leer sein. Dein Entwurf bleibt hier gespeichert."
+  ],
+  "Affiche le message d’origine dans le chat de 3DXChat pour le citer.": [
+    "Show the original message in the 3DXChat chat to quote it.",
+    "Muestra el mensaje original en 3DXChat para citarlo.",
+    "Чтобы процитировать сообщение, найди его в чате 3DXChat.",
+    "Mostra il messaggio originale nella chat di 3DXChat per citarlo.",
+    "Zeige die ursprüngliche Nachricht im 3DXChat-Chat an, um sie zu zitieren."
+  ],
+  "La citation n’est plus sélectionnée dans 3DXChat.": [
+    "The quote is no longer selected in 3DXChat.",
+    "La cita ya no está seleccionada en 3DXChat.",
+    "Цитата больше не выбрана в 3DXChat.",
+    "La citazione non è più selezionata in 3DXChat.",
+    "Das Zitat ist in 3DXChat nicht mehr ausgewählt."
+  ],
+  "Une citation est active dans le chat de 3DXChat. Ferme-la avant d’envoyer.": [
+    "A quote is selected in 3DXChat. Remove it before sending.",
+    "Hay una cita seleccionada en 3DXChat. Quítala antes de enviar.",
+    "В 3DXChat выбрана цитата. Убери её перед отправкой.",
+    "C’è una citazione selezionata in 3DXChat. Rimuovila prima di inviare.",
+    "In 3DXChat ist ein Zitat ausgewählt. Entferne es vor dem Senden."
+  ],
+  "Le champ de chat se trouve hors de la fenêtre.": [
+    "The chat input is outside the window.",
+    "El campo del chat está fuera de la ventana.",
+    "Поле ввода чата за пределами окна.",
+    "Il campo della chat è fuori dalla finestra.",
+    "Das Chat-Eingabefeld liegt außerhalb des Fensters."
+  ],
+  "Le champ de chat n’a pas pris le focus, ou il contient déjà un brouillon.": [
+    "The chat input did not gain focus or already has a draft.",
+    "El campo del chat no obtuvo el foco o ya contiene un borrador.",
+    "Поле чата не получило фокус или уже содержит черновик.",
+    "Il campo della chat non ha ricevuto il focus o contiene già una bozza.",
+    "Das Chat-Eingabefeld hat keinen Fokus oder enthält bereits einen Entwurf."
+  ],
+  "Le texte dans 3DXChat a changé. Vérifie le champ dans le jeu.": [
+    "The text in 3DXChat changed. Check the game’s input field.",
+    "El texto de 3DXChat cambió. Revisa el campo en el juego.",
+    "Текст в 3DXChat изменился. Проверь поле ввода в игре.",
+    "Il testo in 3DXChat è cambiato. Controlla il campo nel gioco.",
+    "Der Text in 3DXChat hat sich geändert. Prüfe das Eingabefeld im Spiel."
+  ],
+  "Le contenu du champ de 3DXChat a changé. Vérifie ton envoi.": [
+    "The 3DXChat input changed. Check whether your message was sent.",
+    "El campo de 3DXChat cambió. Comprueba si se envió tu mensaje.",
+    "Поле ввода 3DXChat изменилось. Проверь, отправлено ли сообщение.",
+    "Il campo di 3DXChat è cambiato. Verifica se il messaggio è stato inviato.",
+    "Das Eingabefeld in 3DXChat hat sich geändert. Prüfe, ob die Nachricht gesendet wurde."
+  ],
+  "La fenêtre 3DXChat est introuvable.": [
+    "Could not find the 3DXChat window.",
+    "No se encontró la ventana de 3DXChat.",
+    "Окно 3DXChat не найдено.",
+    "Impossibile trovare la finestra di 3DXChat.",
+    "Das 3DXChat-Fenster wurde nicht gefunden."
+  ],
+  "Windows n’autorise pas la lecture du processus 3DXChat.": [
+    "Windows did not allow 3dxtrad to read 3DXChat.",
+    "Windows no permitió que 3dxtrad leyera 3DXChat.",
+    "Windows не разрешила 3dxtrad читать данные 3DXChat.",
+    "Windows non ha permesso a 3dxtrad di leggere 3DXChat.",
+    "Windows hat 3dxtrad den Lesezugriff auf 3DXChat verweigert."
+  ],
+  "Cette version du client ne présente pas la structure de chat reconnue.": [
+    "3dxtrad does not recognize this version’s chat layout.",
+    "3dxtrad no reconoce la estructura del chat de esta versión.",
+    "3dxtrad не распознаёт структуру чата этой версии.",
+    "3dxtrad non riconosce la struttura della chat di questa versione.",
+    "3dxtrad erkennt die Chat-Struktur dieser Version nicht."
+  ],
+  "Cette version du jeu ne présente pas le menu Profil reconnu.": [
+    "3dxtrad does not recognize this version’s profile menu.",
+    "3dxtrad no reconoce el menú de perfil de esta versión.",
+    "3dxtrad не распознаёт меню профиля этой версии.",
+    "3dxtrad non riconosce il menu del profilo di questa versione.",
+    "3dxtrad erkennt das Profilmenü dieser Version nicht."
+  ],
+  "Les modèles de cette langue sont manquants. Réinstalle 3dxtrad.": [
+    "Translation models for this language are missing. Reinstall 3dxtrad.",
+    "Faltan los modelos de este idioma. Reinstala 3dxtrad.",
+    "Модели перевода для этого языка отсутствуют. Переустанови 3dxtrad.",
+    "Mancano i modelli per questa lingua. Reinstalla 3dxtrad.",
+    "Die Modelle für diese Sprache fehlen. Installiere 3dxtrad neu."
+  ],
+  "Le message est trop long. Envoie-le en deux parties.": [
+    "The message is too long. Send it in two parts.",
+    "El mensaje es demasiado largo. Envíalo en dos partes.",
+    "Сообщение слишком длинное. Отправь его двумя частями.",
+    "Il messaggio è troppo lungo. Invialo in due parti.",
+    "Die Nachricht ist zu lang. Sende sie in zwei Teilen."
+  ],
+  "Commandes prises en charge : /me et /roll.": [
+    "Supported commands: /me and /roll.",
+    "Comandos compatibles: /me y /roll.",
+    "Поддерживаемые команды: /me и /roll.",
+    "Comandi supportati: /me e /roll.",
+    "Unterstützte Befehle: /me und /roll."
+  ],
+  "Saisis un identifiant de modèle valide.": [
+    "Enter a valid model ID.",
+    "Introduce un identificador de modelo válido.",
+    "Введи действительный идентификатор модели.",
+    "Inserisci un ID modello valido.",
+    "Gib eine gültige Modell-ID ein."
+  ],
+  "Choisis un côté pour les onglets.": [
+    "Choose a side for the tabs.",
+    "Elige un lado para las pestañas.",
+    "Выбери сторону для вкладок.",
+    "Scegli un lato per le schede.",
+    "Wähle eine Seite für die Tabs."
+  ],
+  "Choisis un ton pour tes messages.": [
+    "Choose a tone for your messages.",
+    "Elige un tono para tus mensajes.",
+    "Выбери тон сообщений.",
+    "Scegli un tono per i tuoi messaggi.",
+    "Wähle einen Ton für deine Nachrichten."
+  ],
+  "Choisis une langue disponible.": [
+    "Choose a supported language.",
+    "Elige un idioma disponible.",
+    "Выбери поддерживаемый язык.",
+    "Scegli una lingua disponibile.",
+    "Wähle eine verfügbare Sprache."
+  ],
+  "La clé API contient des caractères inattendus.": [
+    "The API key contains unexpected characters.",
+    "La clave API contiene caracteres inesperados.",
+    "Ключ API содержит неожиданные символы.",
+    "La chiave API contiene caratteri non validi.",
+    "Der API-Schlüssel enthält unerwartete Zeichen."
+  ],
+  "Ajoute une clé API OpenAI avant d’activer ce moteur.": [
+    "Add an OpenAI API key before enabling this engine.",
+    "Añade una clave API de OpenAI antes de activar este motor.",
+    "Добавь ключ API OpenAI, прежде чем включать этот модуль.",
+    "Aggiungi una chiave API OpenAI prima di attivare questo motore.",
+    "Füge einen OpenAI-API-Schlüssel hinzu, bevor du dieses Modul aktivierst."
+  ],
+  "Windows n’a pas pu protéger ou lire la clé API.": [
+    "Windows could not protect or read the API key.",
+    "Windows no pudo proteger o leer la clave API.",
+    "Windows не смогла защитить или прочитать ключ API.",
+    "Windows non ha potuto proteggere o leggere la chiave API.",
+    "Windows konnte den API-Schlüssel nicht schützen oder lesen."
+  ],
+  "La clé OpenAI est illisible. Saisis-la à nouveau.": [
+    "The OpenAI key cannot be read. Enter it again.",
+    "La clave de OpenAI no se puede leer. Vuelve a introducirla.",
+    "Не удалось прочитать ключ OpenAI. Введи его снова.",
+    "La chiave OpenAI non è leggibile. Inseriscila di nuovo.",
+    "Der OpenAI-Schlüssel ist nicht lesbar. Gib ihn erneut ein."
+  ],
+  "Ajoute une clé API OpenAI dans les paramètres.": [
+    "Add an OpenAI API key in Settings.",
+    "Añade una clave API de OpenAI en Ajustes.",
+    "Добавь ключ API OpenAI в настройках.",
+    "Aggiungi una chiave API OpenAI nelle impostazioni.",
+    "Füge in den Einstellungen einen OpenAI-API-Schlüssel hinzu."
+  ],
+  "OpenAI a refusé la requête. Vérifie le modèle sélectionné.": [
+    "OpenAI rejected the request. Check the selected model.",
+    "OpenAI rechazó la solicitud. Comprueba el modelo elegido.",
+    "OpenAI отклонил запрос. Проверь выбранную модель.",
+    "OpenAI ha rifiutato la richiesta. Controlla il modello selezionato.",
+    "OpenAI hat die Anfrage abgelehnt. Prüfe das ausgewählte Modell."
+  ],
+  "La clé API OpenAI a été refusée.": [
+    "The OpenAI API key was rejected.",
+    "Se rechazó la clave API de OpenAI.",
+    "Ключ API OpenAI отклонён.",
+    "La chiave API OpenAI è stata rifiutata.",
+    "Der OpenAI-API-Schlüssel wurde abgelehnt."
+  ],
+  "La clé API ne permet pas cette requête OpenAI.": [
+    "The API key does not allow this OpenAI request.",
+    "La clave API no permite esta solicitud a OpenAI.",
+    "Ключ API не разрешает этот запрос OpenAI.",
+    "La chiave API non consente questa richiesta OpenAI.",
+    "Der API-Schlüssel lässt diese OpenAI-Anfrage nicht zu."
+  ],
+  "Ce modèle OpenAI est introuvable pour ce compte.": [
+    "This OpenAI model is unavailable for this account.",
+    "Este modelo de OpenAI no está disponible para esta cuenta.",
+    "Эта модель OpenAI недоступна для данного аккаунта.",
+    "Questo modello OpenAI non è disponibile per l’account.",
+    "Dieses OpenAI-Modell ist für dieses Konto nicht verfügbar."
+  ],
+  "Quota ou solde OpenAI épuisé.": [
+    "OpenAI quota or balance exhausted.",
+    "Cuota o saldo de OpenAI agotado.",
+    "Квота или баланс OpenAI исчерпаны.",
+    "Quota o saldo OpenAI esauriti.",
+    "OpenAI-Kontingent oder Guthaben aufgebraucht."
+  ],
+  "OpenAI est indisponible ou la réponse a expiré.": [
+    "OpenAI is unavailable or the request timed out.",
+    "OpenAI no está disponible o se agotó el tiempo de espera.",
+    "OpenAI недоступен или истекло время ожидания.",
+    "OpenAI non è disponibile o la richiesta è scaduta.",
+    "OpenAI ist nicht verfügbar oder die Anfrage hat zu lange gedauert."
+  ],
+  "OpenAI n’a pas renvoyé de traduction complète.": [
+    "OpenAI did not return a complete translation.",
+    "OpenAI no devolvió una traducción completa.",
+    "OpenAI не вернул полный перевод.",
+    "OpenAI non ha restituito una traduzione completa.",
+    "OpenAI hat keine vollständige Übersetzung zurückgegeben."
+  ],
+  "Erreur OpenAI": [
+    "OpenAI error",
+    "Error de OpenAI",
+    "Ошибка OpenAI",
+    "Errore OpenAI",
+    "OpenAI-Fehler"
+  ],
+  "GitHub est indisponible": [
+    "GitHub is unavailable",
+    "GitHub no está disponible",
+    "GitHub недоступен",
+    "GitHub non è disponibile",
+    "GitHub ist nicht verfügbar"
+  ],
+  "Le numéro de version publié sur GitHub est invalide.": [
+    "The version number published on GitHub is invalid.",
+    "El número de versión publicado en GitHub no es válido.",
+    "Номер версии на GitHub недействителен.",
+    "Il numero di versione pubblicato su GitHub non è valido.",
+    "Die auf GitHub veröffentlichte Versionsnummer ist ungültig."
+  ],
+  "L’adresse de téléchargement est inattendue.": [
+    "The download address is unexpected.",
+    "La dirección de descarga no es la esperada.",
+    "Неожиданный адрес загрузки.",
+    "L’indirizzo di download è inatteso.",
+    "Die Download-Adresse entspricht nicht der erwarteten Adresse."
+  ],
+  "Le fichier de mise à jour est invalide.": [
+    "The update file is invalid.",
+    "El archivo de actualización no es válido.",
+    "Файл обновления недействителен.",
+    "Il file di aggiornamento non è valido.",
+    "Die Update-Datei ist ungültig."
+  ],
+  "L’empreinte de l’installateur est absente ou invalide.": [
+    "The installer checksum is missing or invalid.",
+    "La suma de comprobación del instalador falta o no es válida.",
+    "Контрольная сумма установщика отсутствует или недействительна.",
+    "Il checksum del programma di installazione è assente o non valido.",
+    "Die Prüfsumme des Installationsprogramms fehlt oder ist ungültig."
+  ],
+  "La publication GitHub est indisponible.": [
+    "The GitHub release is unavailable.",
+    "La publicación de GitHub no está disponible.",
+    "Выпуск на GitHub недоступен.",
+    "La versione su GitHub non è disponibile.",
+    "Der GitHub-Release ist nicht verfügbar."
+  ],
+  "Aucune version stable trouvée sur GitHub.": [
+    "No stable version was found on GitHub.",
+    "No se encontró una versión estable en GitHub.",
+    "На GitHub не найдено стабильной версии.",
+    "Nessuna versione stabile trovata su GitHub.",
+    "Auf GitHub wurde keine stabile Version gefunden."
+  ],
+  "GitHub a refusé la requête. Réessaie plus tard ou ouvre la publication GitHub.": [
+    "GitHub rejected the request. Try later or open the GitHub release.",
+    "GitHub rechazó la solicitud. Reintenta más tarde o abre la publicación de GitHub.",
+    "GitHub отклонил запрос. Попробуй позже или открой выпуск на GitHub.",
+    "GitHub ha rifiutato la richiesta. Riprova più tardi o apri la versione su GitHub.",
+    "GitHub hat die Anfrage abgelehnt. Versuche es später erneut oder öffne den GitHub-Release."
+  ],
+  "Impossible de terminer la mise à jour. Vérifie ta connexion et l’espace disponible.": [
+    "Could not finish the update. Check your connection and free space.",
+    "No se pudo completar la actualización. Comprueba tu conexión y el espacio disponible.",
+    "Не удалось завершить обновление. Проверь подключение и свободное место.",
+    "Impossibile completare l’aggiornamento. Controlla la connessione e lo spazio disponibile.",
+    "Das Update konnte nicht abgeschlossen werden. Prüfe die Verbindung und den freien Speicherplatz."
+  ],
+  "La réponse de GitHub est illisible.": [
+    "The GitHub response could not be read.",
+    "No se pudo leer la respuesta de GitHub.",
+    "Не удалось прочитать ответ GitHub.",
+    "Impossibile leggere la risposta di GitHub.",
+    "Die GitHub-Antwort konnte nicht gelesen werden."
+  ],
+  "Vérifie de nouveau la version à installer.": [
+    "Check again for the version to install.",
+    "Comprueba de nuevo la versión que se va a instalar.",
+    "Повтори проверку версии для установки.",
+    "Controlla di nuovo la versione da installare.",
+    "Prüfe erneut, welche Version installiert werden soll."
+  ],
+  "Installe d’abord 3dxtrad avec l’installateur Windows.": [
+    "Install 3dxtrad with the Windows installer first.",
+    "Instala primero 3dxtrad con el instalador de Windows.",
+    "Сначала установи 3dxtrad с помощью установщика Windows.",
+    "Installa prima 3dxtrad con il programma di installazione per Windows.",
+    "Installiere 3dxtrad zuerst mit dem Windows-Installationsprogramm."
+  ],
+  "La taille de l’installateur est incorrecte.": [
+    "The installer size is incorrect.",
+    "El tamaño del instalador no es correcto.",
+    "Размер файла установщика неверен.",
+    "Le dimensioni del programma di installazione non sono corrette.",
+    "Die Größe des Installationsprogramms ist falsch."
+  ],
+  "La vérification de l’installateur a échoué. Réessaie le téléchargement.": [
+    "Installer verification failed. Try downloading it again.",
+    "Falló la verificación del instalador. Intenta descargarlo de nuevo.",
+    "Проверка установщика не удалась. Скачай его ещё раз.",
+    "La verifica del programma di installazione non è riuscita. Riprova a scaricarlo.",
+    "Die Prüfung des Installationsprogramms ist fehlgeschlagen. Lade es erneut herunter."
+  ]
+}

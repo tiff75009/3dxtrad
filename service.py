@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import windows as win
 from cache_traduction import TranslationCache
@@ -68,8 +68,12 @@ def merge_history(history, snapshot):
     for msg in snapshot:
         if msg.key in known:
             previous = known[msg.key]
-            if (msg.text, msg.author, msg.time, msg.sender, msg.kind) != (
-                    previous.text, previous.author, previous.time, previous.sender, previous.kind):
+            # A later read can lose the original row and retain only the excerpt.
+            if previous.quote and msg.text == previous.text and (
+                    msg.quote is None or
+                    (not msg.quote.key and replace(previous.quote, key=None) == msg.quote)):
+                msg = replace(msg, quote=previous.quote)
+            if msg.content != previous.content:
                 updated[msg.key] = msg
             if pending:
                 before.setdefault(msg.key, []).extend(pending)
@@ -111,6 +115,7 @@ class Tab:
     requested: set = field(default_factory=set)
     in_flight: set = field(default_factory=set)
     translated: dict = field(default_factory=dict)
+    sent_source: dict = field(default_factory=dict)
     revision: int = 0
     last_snapshot: tuple = ()
 
@@ -124,9 +129,13 @@ class SendReceipt:
     deadline: float
     local_tab: Tab | None
     dispatch: int = 0
+    quote_key: tuple | None = None
+    source_text: str = ""
 
     def matches(self, message, chat, own_id):
         if message.key in self.known or not message.sender:
+            return False
+        if self.quote_key and (not message.quote or message.quote.key != self.quote_key):
             return False
         # 3DXChat can display our /me and dice commands as local rows without a server ID.
         if message.provisional and (message.kind == "chat" or not own_id):
@@ -152,6 +161,8 @@ class SendAttempt:
     ready_at: float
     receipt: SendReceipt | None = None
     retried: bool = False
+    quote_deadline: float | None = None
+    source_text: str = ""
 
 
 @dataclass
@@ -261,6 +272,11 @@ class Service:
             authors = {msg.sender for chat in chats.values() if not chat.local for msg in chat.messages
                        if msg.sender and msg.sender != chat.key[1] and msg.author
                        and msg.author.strip().casefold() != chat.name.strip().casefold()}
+            if not authors and self.source:
+                name = self.source.own_nickname().strip().casefold()
+                if name:
+                    authors = {msg.sender for chat in chats.values() if chat.local for msg in chat.messages
+                               if msg.sender and msg.author.strip().casefold() == name}
             if len(authors) == 1:
                 self.own_id = authors.pop()
         now = time.monotonic()
@@ -271,8 +287,7 @@ class Service:
             is_live = key in self.live_tabs
             # The game can reuse the Local panel for a new room. A complete
             # replacement of its message list starts a new conversation.
-            snapshot = tuple((msg.key, msg.text, msg.kind, msg.author, msg.time, msg.sender)
-                             for msg in chat.messages)
+            snapshot = tuple((msg.key, *msg.content) for msg in chat.messages)
             replaced = (chat.local and tab and tab.last_snapshot and snapshot
                         and tab.last_snapshot != snapshot
                         and not {row[0] for row in tab.last_snapshot}.intersection(row[0] for row in snapshot))
@@ -293,30 +308,77 @@ class Service:
             tab.revision += 1
             known = {msg.key: (msg.text, msg.kind) for msg in old_history}
             current_keys = {msg.key for msg in tab.history}
-            for removed in known.keys() - current_keys:
+            removed_keys = known.keys() - current_keys
+            retired_actions = [msg for msg in old_history if msg.key in removed_keys
+                               and msg.provisional and msg.key in tab.sent_source] if removed_keys else []
+            promoted = []
+            if retired_actions:
+                for msg in tab.history:
+                    if msg.provisional or msg.key in known:
+                        continue
+                    candidates = [old for old in retired_actions if old.content == msg.content]
+                    if len(candidates) == 1:
+                        old = candidates[0]
+                        retired_actions.remove(old)
+                        promoted.append((msg, tab.sent_source[old.key]))
+            for removed in removed_keys:
                 tab.translated.pop(removed, None)
+                tab.sent_source.pop(removed, None)
                 tab.failures.pop(removed, None)
                 tab.requested.discard(removed)
                 tab.seen.discard(removed)
             new = [msg for msg in tab.history if known.get(msg.key) != (msg.text, msg.kind)]
             for msg in new:
                 tab.translated.pop(msg.key, None)
+                tab.sent_source.pop(msg.key, None)
                 tab.failures.pop(msg.key, None)
                 tab.seen.discard(msg.key)
             try:
-                cached = self.cache.load(chat.key[1], [msg for msg in new if msg.kind != "roll"])
+                cached = self.cache.load(self.translation_namespace(key), [msg for msg in new if msg.kind != "roll"])
                 tab.translated.update(cached)
                 tab.seen.update(cached)
+                stable_messages = [msg for msg in new if msg.kind != "roll" and not msg.provisional
+                                   and msg.sender and (not self.own_id or msg.sender == self.own_id)]
+                if stable_messages:
+                    tab.sent_source.update(self.cache.load_sent(key, stable_messages))
             except (OSError, sqlite3.Error):
                 self.cache_warning()
+            if promoted:
+                self.remember_sent(key, tab, promoted)
         # A partial read during a UI rebuild should not switch the selected MP.
         self.tabs = {key: tab for key, tab in self.tabs.items() if now - tab.last_seen < 1.5}
-        self.publish()
         self.confirm_reply(chats, now)
+        self.publish()
         self.update_live()
 
     def translate_backlog(self):
         return self.settings.provider == "openai" and self.settings.cloud_backlog
+
+    def incoming_direction(self, channel):
+        return f"{self.settings.partner_for(channel)}-{self.settings.language}"
+
+    def translation_namespace(self, channel):
+        direction = self.incoming_direction(channel)
+        return channel if direction == "en-fr" else (channel, direction)
+
+    def reset_language_pair(self, key, tab):
+        tab.token += 1
+        tab.revision += 1
+        tab.failures.clear()
+        tab.retry_after = 0
+        tab.live_error = ""
+        tab.in_flight.clear()
+        tab.requested.clear()
+        tab.translated.clear()
+        source, target = self.incoming_direction(key).split("-")
+        if source != target:
+            try:
+                tab.translated = self.cache.load(self.translation_namespace(key), [
+                    msg for msg in tab.history if msg.kind != "roll" and incoming(msg, tab.conversation, self.own_id)
+                ])
+            except (OSError, sqlite3.Error):
+                self.cache_warning()
+        tab.seen = set(tab.translated) if self.translate_backlog() else {msg.key for msg in tab.history}
 
     def update_live(self):
         if self.live_running or self.live_blocked:
@@ -329,7 +391,9 @@ class Service:
         batch_size = 1 if self.settings.provider == "openai" else 4
         for key in keys:
             tab = self.tabs[key]
-            if now < tab.retry_after:
+            direction = self.incoming_direction(key)
+            source, target = direction.split("-")
+            if source == target or now < tab.retry_after:
                 continue
             unseen = []
             if key in self.live_tabs and key in self.open_keys:
@@ -344,19 +408,22 @@ class Service:
             self.live_running = True
             self.last_live_tab = key
             tab.in_flight = {msg.key for msg in unseen}
-            future = self.live_worker.submit(self.translate_live, key, tab, tab.token, unseen, self.settings)
+            future = self.live_worker.submit(self.translate_live, key, tab, tab.token, unseen, self.settings, direction)
             future.add_done_callback(lambda future: self.events.put(("done", future)))
             self.publish()
             break
 
-    def translate(self, text, direction, settings, engine):
+    def translate(self, text, direction, settings, engine, *, outgoing=False):
         if settings.provider == "openai":
-            return translate_openai(settings, text, direction)
+            return translate_openai(settings, text, direction, outgoing=outgoing)
         return engine.translate(text, direction)
 
     def translate_reply(self, text, settings):
-        translated = self.translate(text, "fr-en", settings, self.engine)
-        if settings.provider == "local":
+        source, target = settings.language, settings.partner_language
+        if source == target:
+            return text
+        translated = self.translate(text, f"{source}-{target}", settings, self.engine, outgoing=True)
+        if settings.provider == "local" and target == "en":
             translated = style_local_reply(translated, settings.reply_tone)
         return preserve_reply_punctuation(text, translated, settings.reply_tone)
 
@@ -364,6 +431,14 @@ class Service:
         if not self.cache_problem:
             self.cache_problem = True
             emit("notice", text="Cache sur disque indisponible. Les traductions restent en mémoire.")
+
+    def remember_sent(self, key, tab, messages):
+        tab.sent_source.update((msg.key, text) for msg, text in messages)
+        tab.revision += 1
+        try:
+            self.cache.save_sent(key, messages)
+        except (OSError, sqlite3.Error):
+            self.cache_warning()
 
     def remember(self, tab, translations):
         if translations:
@@ -377,18 +452,18 @@ class Service:
                     tab.requested.discard(msg.key)
                     tab.failures.pop(msg.key, None)
             try:
-                self.cache.save(tab.conversation.key[1], translations)
+                self.cache.save(self.translation_namespace(tab.conversation.key[1]), translations)
             except (OSError, sqlite3.Error):
                 self.cache_warning()
 
-    def translate_live(self, key, tab, token, messages, settings):
+    def translate_live(self, key, tab, token, messages, settings, direction):
         outcomes = []
         translations = {}
         for msg in messages:
             try:
                 if msg.text not in translations:
                     translations[msg.text] = with_sprites(
-                        msg.text, lambda phrase: self.translate(phrase, "en-fr", settings, self.live_engine))
+                        msg.text, lambda phrase: self.translate(phrase, direction, settings, self.live_engine))
                 outcomes.append((msg, translations[msg.text], None))
             except (RuntimeError, ValueError, OSError) as exc:
                 outcomes.append((msg, "", exc))
@@ -403,8 +478,9 @@ class Service:
         changes = []
         for key, tab in self.tabs.items():
             translating = tab.requested | tab.in_flight
+            partner = self.settings.partner_for(key)
             meta = (tab.conversation.name, tab.conversation.local, key in self.live_tabs,
-                    tab.live_error, translating)
+                    tab.live_error, translating, partner)
             previous = self.published_tabs.get(key)
             same_tab = previous is not None and previous[0] is tab
             if same_tab and previous[1:4] == (tab.revision, self.own_id, meta):
@@ -412,22 +488,39 @@ class Service:
             old_order, old_rows = previous[4:] if same_tab else ([], {})
             order, rows = old_order, old_rows
             update = dict(zip(("name", "local", "live", "live_error"), meta[:4]))
-            update.update(key=key, translating=sorted(map(identifier, translating)))
+            update.update(key=key, translating=sorted(map(identifier, translating)), partner_language=partner)
             if not same_tab or previous[1:3] != (tab.revision, self.own_id):
                 order = []
                 rows = {}
                 changed_rows = []
+                quoted_keys = {msg.quote.key for msg in tab.history if msg.quote and msg.quote.key}
+                originals = {msg.key: msg for msg in tab.history if msg.key in quoted_keys} if quoted_keys else {}
                 for msg in tab.history:
                     mid = identifier(msg.key)
                     order.append(mid)
-                    row = (msg.author, msg.time, msg.text, msg.kind, tab.translated.get(msg.key),
-                           incoming(msg, tab.conversation, self.own_id))
+                    quote = msg.quote
+                    quoted_text = quote.text if quote else ""
+                    if quote and (original := originals.get(quote.key)) and original.text == quote.text:
+                        quoted_text = (translated_roll(original.text, self.settings.language) if original.kind == "roll"
+                                       else tab.sent_source.get(original.key)
+                                       or tab.translated.get(original.key)) or quoted_text
+                    quotable = not msg.provisional and msg.kind != "roll" and bool(msg.author and msg.sender)
+                    source_text = tab.sent_source.get(msg.key)
+                    translation = (translated_roll(msg.text, self.settings.language) if msg.kind == "roll"
+                                   else source_text or tab.translated.get(msg.key))
+                    row = (msg.author, msg.time, msg.text, msg.kind, translation,
+                           not source_text and incoming(msg, tab.conversation, self.own_id), quote, quoted_text, quotable)
                     rows[mid] = row
                     if old_rows.get(mid) != row:
-                        author, stamp, text, kind, translation, received = row
-                        changed_rows.append({"id": mid, "author": author, "time": stamp, "text": text,
-                                             "kind": kind, "incoming": received,
-                                             "translation": translated_roll(text) if kind == "roll" else translation})
+                        author, stamp, text, kind, translation, received = row[:6]
+                        payload = {"id": mid, "author": author, "time": stamp, "text": text,
+                                   "kind": kind, "incoming": received,
+                                   "translation": translation}
+                        if quotable:
+                            payload["quotable"] = True
+                        if quote:
+                            payload["quote"] = {"author": quote.author, "time": quote.time, "text": quoted_text}
+                        changed_rows.append(payload)
                 update["messages"] = changed_rows
                 if not same_tab:
                     update["reset"] = True
@@ -504,12 +597,16 @@ class Service:
                 return
             previous = self.settings
             self.settings = settings
+            for key, tab in (self.live_tabs | self.tabs).items():
+                if settings.language != previous.language or settings.partner_for(key) != previous.partner_for(key):
+                    self.reset_language_pair(key, tab)
             if (settings.provider, settings.model, settings.protected_key, settings.cloud_backlog) != (
                     previous.provider, previous.model, previous.protected_key, previous.cloud_backlog):
                 self.live_blocked = ""
                 for tab in (self.live_tabs | self.tabs).values():
                     tab.token += 1
                     tab.retry_after = 0
+                    tab.in_flight.clear()
                     tab.seen.difference_update(tab.failures)
                     tab.failures.clear()
                     tab.live_error = ""
@@ -519,10 +616,29 @@ class Service:
             self.publish()
             self.update_live()
             return
+        if action == "partner_language":
+            key = command.get("key")
+            tab = self.tabs.get(key) if isinstance(key, str) else None
+            if not tab:
+                return
+            language = command.get("language")
+            if language == self.settings.partner_for(key):
+                return
+            try:
+                self.settings = self.settings.with_partner(key, language)
+            except (ValueError, OSError) as exc:
+                emit("notice", text=str(exc))
+                return
+            self.reset_language_pair(key, tab)
+            self.publish()
+            self.update_live()
+            return
         if action == "translate_messages":
             tab = self.tabs.get(command.get("key"))
             ids = command.get("ids")
             if not tab or not isinstance(ids, list):
+                return
+            if self.settings.partner_for(command.get("key")) == self.settings.language:
                 return
             selected = {value for value in ids if isinstance(value, str)}
             for msg in tab.history:
@@ -573,7 +689,8 @@ class Service:
         if self.pending or self.sending or self.profile:
             emit("failed", text="L’envoi précédent est encore en cours.")
             return
-        text = compact(command.get("text", ""))
+        source_text = command.get("text", "").strip()
+        text = compact(source_text)
         if not text:
             emit("failed", text="Écris un message ou ajoute un émoji.")
             return
@@ -584,13 +701,25 @@ class Service:
             emit("failed", text="Cette discussion n’est plus ouverte dans le jeu.")
             return
         reply = Reply(self.source, self.hwnd, target.conversation)
+        quote_id = command.get("quote_id")
+        if quote_id is not None:
+            quoted = next((msg for msg in target.history if not msg.provisional and
+                           identifier(msg.key) == quote_id and msg.kind != "roll"
+                           and msg.author and msg.sender), None)
+            if not quoted or is_roll_command(text):
+                emit("failed", text="Cette citation n’est pas disponible pour ce message.")
+                return
+            reply.quote_key = quoted.key
         if is_roll_command(text):
             self.prepare_send(destination, text, reply)
             return
-        settings = self.settings
+        settings = replace(self.settings, partner_language=self.settings.partner_for(destination))
+        if settings.language == settings.partner_language:
+            self.prepare_send(destination, outgoing(text, lambda phrase: phrase), reply, source_text)
+            return
         self.job(lambda: ("reply", destination,
                           outgoing(text, lambda phrase: self.translate_reply(phrase, settings)),
-                          reply))
+                          reply, source_text))
 
     def finish_job(self, result):
         if result[0] == "connected":
@@ -603,8 +732,8 @@ class Service:
         if result[0] == "live":
             self.live_running = False
             _, key, tab, token, outcomes = result
-            tab.in_flight.clear()
             if (self.tabs.get(key) or self.live_tabs.get(key)) is tab and token == tab.token:
+                tab.in_flight.clear()
                 translations = []
                 current = {msg.key: (msg.text, msg.kind) for msg in tab.history}
                 for msg, translated, error in outcomes:
@@ -635,14 +764,14 @@ class Service:
             self.publish()
             self.update_live()
             return
-        _, key, text, reply = result
+        _, key, text, reply, source_text = result
         if not text or (text.startswith("/") and not text.startswith("/me ")):
             emit("failed", text="La traduction est vide ou commence par une commande du jeu.")
         else:
-            self.prepare_send(key, text, reply)
+            self.prepare_send(key, text, reply, source_text)
 
-    def prepare_send(self, key, text, reply):
-        self.pending = key, text, reply, time.monotonic() + 5.0
+    def prepare_send(self, key, text, reply, source_text=""):
+        self.pending = key, text, reply, time.monotonic() + 5.0, source_text
         emit("commit", key=key, hwnd=reply.hwnd)
 
     def request_profile(self, key, message_id):
@@ -726,8 +855,8 @@ class Service:
         if not pending or pending[0] != key or time.monotonic() > pending[3]:
             emit("failed", text="L’envoi a expiré. Ton brouillon est conservé.")
             return
-        _, text, reply, _ = pending
-        self.sending = SendAttempt(key, text, reply, 0, time.monotonic() + 0.03)
+        _, text, reply, _, source_text = pending
+        self.sending = SendAttempt(key, text, reply, 0, time.monotonic() + 0.03, source_text=source_text)
 
     def advance_send(self, now):
         attempt = self.sending
@@ -745,6 +874,14 @@ class Service:
                 return
             if attempt.step < len(delays):
                 if attempt.step == 1:
+                    if reply.quote_key:
+                        if attempt.quote_deadline is None:
+                            attempt.quote_deadline = now + 1.5
+                        if not reply.select_quote():
+                            if now >= attempt.quote_deadline:
+                                raise RuntimeError("3DXChat n’a pas activé la citation. Le brouillon a été gardé.")
+                            attempt.ready_at = now + 0.03
+                            return
                     reply.focus()
                 else:
                     reply.fill(text)
@@ -779,8 +916,12 @@ class Service:
             reply.submit(text)
             attempt.ready_at = now + 0.02
             self.dispatch += 1
+            source_text = attempt.source_text
+            if text.startswith("/me "):
+                source_text = source_text[3:].strip()
             attempt.receipt = SendReceipt(key, reply.hwnd, text, known, now + 0.24,
-                                          tab if current.local else None, self.dispatch)
+                                          tab if current.local else None, self.dispatch, reply.quote_key,
+                                          source_text)
         except (RuntimeError, ValueError, OSError) as exc:
             self.sending = None
             emit("failed", text=str(exc), reopen=True)
@@ -804,6 +945,8 @@ class Service:
                 confirmed = next((msg for msg in chat.messages
                                   if receipt.matches(msg, chat, self.own_id)), None)
             if confirmed:
+                if receipt.source_text and (tab := self.tabs.get(receipt.key)):
+                    self.remember_sent(receipt.key, tab, [(confirmed, receipt.source_text)])
                 for later in self.receipts[index + 1:]:
                     if later.key == receipt.key:
                         later.known.add(confirmed.key)

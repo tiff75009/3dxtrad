@@ -1,9 +1,14 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
-from memoire_jeu import Conversation, Message
-from service import SendReceipt, Service, Tab
+from cache_traduction import TranslationCache
+from fournisseurs import Settings, translate_openai
+from memoire_jeu import Conversation, Message, QuotedMessage
+from reponse import Reply
+from service import SendReceipt, Service, Tab, merge_history
 from windows import Rect
 
 
@@ -34,9 +39,53 @@ class ChatTests(unittest.TestCase):
         self.service.profile = None
         self.service.pending = None
         self.service.source = Mock()
-        self.service.settings = Mock()
+        self.service.settings = Settings()
         self.service.read_chat = Mock()
         self.service.job = Mock(side_effect=AssertionError("unexpected translation"))
+
+    def test_chat_languages_set_both_directions(self):
+        settings = Settings(language="it", partner_language="en", partner_languages={"recipient": "de"})
+        self.service.settings = settings
+        self.assertEqual(self.service.incoming_direction("recipient"), "de-it")
+        self.assertEqual(self.service.incoming_direction("room-local"), "en-it")
+        translated = Mock(return_value="Guten Abend")
+        self.service.engine = Mock()
+        self.service.translate = translated
+        self.service.translate_reply("Buonasera", Settings(language="it", partner_language="de"))
+        args, kwargs = translated.call_args
+        self.assertEqual(args[:2], ("Buonasera", "it-de"))
+        self.assertEqual(kwargs, {"outgoing": True})
+        self.assertEqual(self.service.translate_reply("Ciao", Settings(language="it", partner_language="it")), "Ciao")
+        translated.assert_called_once()
+
+    def test_language_change_loads_only_the_new_pair_and_invalidates_active_work(self):
+        self.tab.history = [message(("one",), "Hello", sender="recipient")]
+        self.tab.translated = {("one",): "Bonjour"}
+        self.tab.in_flight = {("one",)}
+        self.service.cache = Mock()
+        self.service.cache.load.return_value = {("one",): "Hallo"}
+        self.service.settings = Settings(language="de")
+        self.service.reset_language_pair("recipient", self.tab)
+        self.service.cache.load.assert_called_once_with(("recipient", "en-de"), self.tab.history)
+        self.assertEqual(self.tab.translated, {("one",): "Hallo"})
+        self.assertEqual(self.tab.token, 1)
+        self.assertFalse(self.tab.in_flight)
+
+    def test_openai_uses_selected_languages_for_both_directions(self):
+        settings = Mock(model="test-model", reply_tone="natural")
+        settings.key.return_value = "test-key"
+        response = Mock()
+        response.read.return_value = json.dumps({
+            "status": "completed", "output": [{"type": "message",
+                "content": [{"type": "output_text", "text": "test"}]}],
+        }).encode()
+        with patch("fournisseurs.urllib.request.urlopen") as send:
+            send.return_value.__enter__.return_value = response
+            translate_openai(settings, "Ciao", "it-de", outgoing=True)
+            self.assertIn("from Italian into German", json.loads(send.call_args.args[0].data)["input"][0]["content"])
+            translate_openai(settings, "Hallo", "de-it")
+            self.assertIn("from German into natural, informal Italian",
+                          json.loads(send.call_args.args[0].data)["input"][0]["content"])
 
     @patch("service.emit")
     def test_only_changed_messages_are_sent(self, emit):
@@ -76,6 +125,22 @@ class ChatTests(unittest.TestCase):
         self.service.translate_reply.assert_called_once_with("À plus", self.service.settings)
         emit.assert_called_once_with("commit", key="recipient", hwnd=1)
         self.assertEqual(self.service.pending[:3], ("recipient", "See you", reply.return_value))
+        self.assertEqual(self.service.pending[4], "À plus")
+
+    @patch("service.emit")
+    def test_single_translation_in_normal_mode_updates_only_its_bubble(self, emit):
+        first = message(("first",), "Hello", sender="recipient")
+        second = message(("second",), "How are you?", sender="recipient")
+        self.tab.history = [first, second]
+        self.service.update_live = Mock()
+        self.service.cache = Mock()
+        self.service.publish()
+        self.service.process({"action": "translate_messages", "key": "recipient", "ids": ["first"]})
+        self.assertEqual(self.tab.requested, {first.key})
+        self.service.finish_job(("live", "recipient", self.tab, self.tab.token, [(first, "Salut", None)]))
+        rows = emit.call_args.kwargs["tabs"][0]["messages"]
+        self.assertEqual([(row["id"], row["translation"]) for row in rows], [("first", "Salut")])
+        self.assertFalse(self.tab.requested)
 
     @patch("service.emit")
     @patch("service.Reply")
@@ -110,6 +175,38 @@ class ChatTests(unittest.TestCase):
         self.service.receipts = [SendReceipt("recipient", 1, "Hello", set(), 20, None)]
         self.service.confirm_reply({}, 20)
         emit.assert_called_once_with("send_uncertain", key="recipient", dispatch=0)
+
+    @patch("service.emit")
+    def test_sent_original_uses_the_confirmed_row_and_reappears_from_cache(self, emit):
+        first = message(("first",), "Good night")
+        second = message(("second",), "Good night")
+        received = message(("third",), "Good night", sender="recipient")
+        self.tab.history = [first, second, received]
+        self.service.receipts = [
+            SendReceipt("recipient", 1, "Good night", set(), 20, None, 1, source_text="Bonne nuit"),
+            SendReceipt("recipient", 1, "Good night", set(), 20, None, 2, source_text="  Dors bien !"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "translations.sqlite3"
+            self.service.cache = TranslationCache(path)
+            self.service.confirm_reply({"recipient": conversation(messages=tuple(self.tab.history))}, 19)
+            self.service.publish()
+            rows = emit.call_args.kwargs["tabs"][0]["messages"]
+            self.assertEqual([(row["text"], row["translation"], row["incoming"]) for row in rows], [
+                ("Good night", "Bonne nuit", False),
+                ("Good night", "  Dors bien !", False),
+                ("Good night", None, True),
+            ])
+            reopened = TranslationCache(path)
+            self.assertEqual(reopened.load_sent("recipient", self.tab.history), {
+                first.key: "Bonne nuit", second.key: "  Dors bien !",
+            })
+            self.assertEqual(reopened.load_sent("other", self.tab.history), {})
+            self.assertEqual(reopened.load("recipient", self.tab.history), {})
+            reopened.save("recipient", [(received, "Bonne nuit")])
+            reopened.save(("recipient", "en-it"), [(received, "Buonanotte")])
+            self.assertEqual(reopened.load("recipient", [received]), {received.key: "Bonne nuit"})
+            self.assertEqual(reopened.load(("recipient", "en-it"), [received]), {received.key: "Buonanotte"})
 
     def test_game_commands_can_confirm_from_own_local_echo(self):
         chat = conversation()
@@ -164,7 +261,7 @@ class ChatTests(unittest.TestCase):
     @patch("service.emit")
     @patch("service.win.key_state", return_value=0)
     def test_enter_starts_confirmation_after_the_game_consumes_the_text(self, _key_state, emit):
-        reply = Mock(hwnd=1, key=self.tab.conversation.key)
+        reply = Mock(hwnd=1, key=self.tab.conversation.key, quote_key=None)
         reply.check.return_value = conversation(messages=(message(("existing",)),))
         self.service.prepare_send("recipient", "Hello", reply)
         self.service.commit("recipient")
@@ -181,7 +278,7 @@ class ChatTests(unittest.TestCase):
     @patch("service.emit")
     @patch("service.win.key_state", return_value=0)
     def test_enter_retries_once_only_while_the_game_field_still_contains_the_text(self, _keys, emit):
-        reply = Mock(hwnd=1, key=self.tab.conversation.key)
+        reply = Mock(hwnd=1, key=self.tab.conversation.key, quote_key=None)
         reply.check.return_value = conversation()
         reply.consumed.return_value = False
         self.service.prepare_send("recipient", "Hello", reply)
@@ -216,6 +313,87 @@ class ChatTests(unittest.TestCase):
         self.service.confirm_reply(chats, 19.5)
         self.assertEqual(self.service.receipts, [second])
         emit.assert_called_once_with("sent", key="recipient", dispatch=1)
+
+    @patch("service.emit")
+    def test_existing_translation_updates_the_quote_in_the_message_delta(self, emit):
+        source = Message(("original",), "Other", "Hi", "12:02", None, "recipient")
+        quote = QuotedMessage(source.key, source.author, source.text, source.time)
+        response = Message(("reply",), "Me", "Hello", "12:03", None, "self", quote=quote)
+        self.tab.history = [source, response]
+        self.service.publish()
+        rows = emit.call_args.kwargs["tabs"][0]["messages"]
+        self.assertEqual(rows[1]["quote"], {"author": "Other", "time": "12:02", "text": "Hi"})
+        self.tab.translated[source.key] = "Salut"
+        self.tab.revision += 1
+        self.service.publish()
+        rows = emit.call_args.kwargs["tabs"][0]["messages"]
+        self.assertEqual(rows[1]["quote"]["text"], "Salut")
+        response_without_reference = Message(("reply",), "Me", "Hello", "12:03", None, "self")
+        self.assertIs(merge_history(self.tab.history, (response_without_reference,)), self.tab.history)
+
+    def test_reply_selects_and_checks_the_native_quote_before_submit(self):
+        frame = Rect(0, 0, 250, 250)
+        chat = Conversation((1, "recipient", 100), "Peer", 20, frame, frame, ())
+        transport = Mock()
+        transport.foreground.return_value = 1
+        transport.client.return_value = frame
+        source = Mock()
+        source.conversation.return_value = chat
+        source.input_text.return_value = ""
+        source.selected_quote.return_value = None
+        source.quote_target.return_value = 57, (30, 70)
+        source.quote_button.return_value = (170, 69)
+        reply = Reply(source, 1, chat, transport)
+        reply.quote_key = ("original",)
+        self.assertFalse(reply.select_quote())
+        transport.move_pointer.assert_called_once_with(1, (30, 70))
+        self.assertFalse(reply.select_quote())
+        transport.click.assert_called_once_with(1, (170, 69))
+        source.selected_quote.return_value = ("other",)
+        with self.assertRaises(RuntimeError):
+            reply.submit("Hi")
+        transport.enter.assert_not_called()
+        source.selected_quote.return_value = reply.quote_key
+        self.assertTrue(reply.select_quote())
+        source.input_text.return_value = "Hi"
+        reply.submit("Hi")
+        transport.enter.assert_called_once_with(1)
+
+    def test_quoted_send_confirmation_requires_the_matching_quote(self):
+        chat = conversation()
+        receipt = SendReceipt("recipient", 1, "Hi", set(), 20, None, quote_key=("original",))
+        self.assertFalse(receipt.matches(message(("new",), "Hi"), chat, "self"))
+        echo = Message(("new",), "Me", "Hi", "12:03", None, "self",
+                       quote=QuotedMessage(("original",), "Other", "Hello", "12:02"))
+        self.assertTrue(receipt.matches(echo, chat, "self"))
+
+    @patch("service.emit")
+    @patch("service.Reply")
+    def test_send_passes_the_original_message_id_to_the_native_composer(self, reply, emit):
+        source = Message(("original",), "Other", "Hi", "12:02", None, "recipient")
+        self.tab.history = [source]
+        reply.return_value.hwnd = 1
+        self.service.translate_reply = Mock(return_value="See you")
+        self.service.job = Mock(side_effect=lambda job: self.service.finish_job(job()))
+        command = {"action": "send", "key": "recipient", "text": "À plus"}
+        self.service.process(dict(command, quote_id="unknown"))
+        self.service.job.assert_not_called()
+        emit.assert_called_once_with("failed", text="Cette citation n’est pas disponible pour ce message.")
+        emit.reset_mock()
+        self.service.process(dict(command, quote_id="original"))
+        self.assertEqual(reply.return_value.quote_key, ("original",))
+        emit.assert_called_once_with("commit", key="recipient", hwnd=1)
+        path = reply.return_value
+        path.select.return_value = False
+        path.select_quote.side_effect = [False, True]
+        self.service.commit("recipient")
+        self.service.advance_send(self.service.sending.ready_at)
+        path.focus.assert_not_called()
+        path.fill.assert_not_called()
+        self.service.advance_send(self.service.sending.ready_at)
+        path.focus.assert_called_once()
+        self.service.advance_send(self.service.sending.ready_at)
+        path.fill.assert_called_once_with("See you")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 
 ## Préparer Windows
 
-Sur Windows x64, installe Python **3.13 x64**, Rust avec Cargo et la cible MSVC, ainsi que les outils de compilation Visual C++ avec un SDK Windows. Depuis ce dossier, lance `Installer.cmd`. Il prépare l’environnement Python, télécharge les modèles français ↔ anglais et compile l’interface.
+Sur Windows x64, installe Python **3.13 x64**, Rust avec Cargo et la cible MSVC, ainsi que les outils de compilation Visual C++ avec un SDK Windows. Depuis ce dossier, lance `Installer.cmd`. Il prépare l’environnement Python, télécharge les modèles de langue et compile l’interface.
 
 Pour recompiler après une modification Rust, lance `Compiler l'interface.cmd`. Ouvre ensuite `Lancer le traducteur.cmd` pour tester dans le jeu. Les modifications Python sont prises en compte à la prochaine ouverture du traducteur.
 
@@ -32,7 +32,7 @@ Pour ouvrir la démo avec des conversations fictives, lance cette commande dans 
 
 ## Construire un installateur
 
-Après `Installer.cmd`, lance la commande suivante avec **PowerShell 7**. Le script télécharge les outils de distribution nécessaires et produit un EXE avec Python et les deux modèles embarqués.
+Après `Installer.cmd`, lance la commande suivante avec **PowerShell 7**. Le script télécharge les outils de distribution nécessaires et produit un EXE avec Python et les modèles embarqués.
 
 ```powershell
 pwsh -File .\compiler_distribution.ps1 -OutputPath '.\dist\3dxtrad - Installation x64.exe'

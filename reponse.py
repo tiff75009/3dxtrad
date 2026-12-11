@@ -8,6 +8,9 @@ class Reply:
         self.key = conversation.key
         self.local = conversation.local
         self.transport = transport
+        self.quote_key = None
+        self.quote_row = None
+        self.quote_clicked = False
 
     def frame(self):
         if self.transport.foreground() != self.hwnd:
@@ -32,10 +35,45 @@ class Reply:
         self.transport.click(self.hwnd, point)
         return True
 
-    def focus(self):
+    def select_quote(self):
         current = self.check()
+        frame = self.frame()
+        selected = self.source.selected_quote(current, frame)
+        if selected == self.quote_key:
+            return True
+        if self.quote_clicked:
+            return False
+        if selected is not None:
+            raise RuntimeError("Une autre citation est déjà active dans 3DXChat.")
         if self.source.input_text(current) != "":
             raise RuntimeError("Le champ de 3DXChat doit être vide. Ton brouillon est conservé ici.")
+        if self.quote_row is None:
+            target = self.source.quote_target(current, self.quote_key, frame)
+            if target is None:
+                raise RuntimeError("Affiche le message d’origine dans le chat de 3DXChat pour le citer.")
+            self.quote_row, point = target
+            self.transport.move_pointer(self.hwnd, point)
+            return False
+        button = self.source.quote_button(self.quote_row, self.quote_key, frame, current)
+        if button:
+            self.transport.click(self.hwnd, button)
+            self.quote_clicked = True
+        return False
+
+    def check_quote(self, current):
+        selected = self.source.selected_quote(current, self.frame())
+        if selected != self.quote_key:
+            if self.quote_key:
+                raise RuntimeError("La citation n’est plus sélectionnée dans 3DXChat.")
+            raise RuntimeError("Une citation est active dans le chat de 3DXChat. Ferme-la avant d’envoyer.")
+
+    def focus(self):
+        current = self.check()
+        self.check_quote(current)
+        if self.source.input_text(current) != "":
+            raise RuntimeError("Le champ de 3DXChat doit être vide. Ton brouillon est conservé ici.")
+        if self.quote_key and self.source.input_focused(current):
+            return
         point = (current.input_rect.x + 18, current.input_rect.y + min(12, current.input_rect.size[1] // 2))
         frame = self.transport.client(self.hwnd)
         if not frame or not frame.contains(point):
@@ -44,12 +82,14 @@ class Reply:
 
     def fill(self, text):
         current = self.check()
+        self.check_quote(current)
         if self.source.input_text(current) != "" or not self.source.input_focused(current):
             raise RuntimeError("Le champ de chat n’a pas pris le focus, ou il contient déjà un brouillon.")
         self.transport.type_text(self.hwnd, text)
 
     def submit(self, text):
         current = self.check()
+        self.check_quote(current)
         if not self.source.input_focused(current) or self.source.input_text(current) != text:
             raise RuntimeError("Le texte dans 3DXChat a changé. Vérifie le champ dans le jeu.")
         self.transport.enter(self.hwnd)

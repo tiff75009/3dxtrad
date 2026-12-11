@@ -108,11 +108,20 @@ class Translator:
         self.engines = {}
 
     def translate(self, text, direction):
+        source, target = direction.split("-")
+        if source == target:
+            return text
+        if source != "en" and target != "en":
+            intermediate = self.translate(text, f"{source}-en")
+            return self.translate(intermediate, f"en-{target}")
+
         import ctranslate2
         import sentencepiece
 
         if direction not in self.engines:
             folder = MODELS / direction
+            if not (folder / "sentencepiece.model").is_file() or not (folder / "model" / "model.bin").is_file():
+                raise ValueError("Les modèles de cette langue sont manquants. Réinstalle 3dxtrad.")
             tokenizer = sentencepiece.SentencePieceProcessor(
                 model_proto=(folder / "sentencepiece.model").read_bytes()
             )
@@ -125,12 +134,13 @@ class Translator:
         sentences = SENTENCES.split(text[len(marker):])
         output = [None] * len(sentences)
         pending = []
-        aliases = CHAT_WORDS[direction]
+        aliases = CHAT_WORDS.get(direction, {})
+        shortcuts = SHORTCUTS.get(direction, {})
         for index, sentence in enumerate(sentences):
             entry = sentence.casefold().rstrip(" !?.…")
-            if entry in SHORTCUTS[direction]:
+            if entry in shortcuts:
                 trailer = sentence[len(entry):]
-                output[index] = SHORTCUTS[direction][entry] + trailer
+                output[index] = shortcuts[entry] + trailer
                 continue
             sentence = re.sub(r"(?<![@/])\b\w+\b",
                               lambda match: aliases.get(match[0].casefold(), match[0]), sentence)

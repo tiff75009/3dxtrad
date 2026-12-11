@@ -85,6 +85,7 @@ impl Panel {
         accent: Color32,
         draft_mismatch: bool,
     ) {
+        let language = self.settings.language;
         let edit_id = Id::new("draft");
         let ink = text_on(surface);
         let soft = surface.lerp_to_gamma(ink, 0.67);
@@ -112,7 +113,7 @@ impl Panel {
                     let emoji = icon_button(
                         ui,
                         Icon::Smile,
-                        "Émojis de 3DXChat",
+                        language.text("Émojis de 3DXChat"),
                         !self.busy && !self.emojis.is_empty(),
                         if self.emoji_open {
                             surface.lerp_to_gamma(ink, 0.16)
@@ -135,9 +136,9 @@ impl Panel {
                             .min_size(vec2(edit_space, ICON_SIZE))
                             .hint_text(
                                 RichText::new(if self.local {
-                                    "Écrire dans le Local…"
+                                    language.text("Écrire dans le Local…")
                                 } else {
-                                    "Écrire en français…"
+                                    language.text("Écris ton message…")
                                 })
                                 .color(soft),
                             )
@@ -169,9 +170,11 @@ impl Panel {
                         ui,
                         Icon::Send,
                         if roll {
-                            "Lancer les dés · Entrée"
+                            language.text("Lancer les dés · Entrée")
+                        } else if language == self.partner_language() {
+                            language.text("Envoyer · Entrée")
                         } else {
-                            "Traduire et envoyer · Entrée"
+                            language.text("Traduire et envoyer · Entrée")
                         },
                         can_send,
                         if can_send {
