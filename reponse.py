@@ -14,8 +14,8 @@ class Reply:
             raise RuntimeError("3DXChat a perdu le premier plan.")
         return self.transport.client(self.hwnd)
 
-    def check(self):
-        current = self.source.conversation(self.frame(), include_messages=False, allow_local=self.local)
+    def check(self, include_messages=False):
+        current = self.source.conversation(self.frame(), include_messages=include_messages, allow_local=self.local)
         if not current or current.key != self.key or not current.input_rect:
             raise RuntimeError("Le canal actif a changé ou n’est plus visible.")
         return current

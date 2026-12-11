@@ -121,7 +121,19 @@ struct ChatTab {
     live_error: String,
     #[serde(default)]
     translating: Vec<String>,
+    #[serde(default)]
     messages: Vec<Message>,
+}
+
+#[derive(Deserialize)]
+struct ChatDelta {
+    #[serde(flatten)]
+    tab: ChatTab,
+    #[serde(default)]
+    reset: bool,
+    order: Option<Vec<String>>,
+    #[serde(default)]
+    removed: Vec<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -247,6 +259,13 @@ enum Event {
         #[serde(default)]
         live_blocked: String,
     },
+    ChatDelta {
+        active: String,
+        hwnd: isize,
+        live_blocked: String,
+        keys: Vec<String>,
+        tabs: Vec<ChatDelta>,
+    },
     Settings {
         saved: bool,
         #[serde(flatten)]
@@ -281,13 +300,22 @@ enum Event {
     Commit {
         key: String,
         hwnd: isize,
+        text: String,
     },
     Failed {
         text: String,
         #[serde(default)]
         reopen: bool,
     },
-    Sent,
+    AwaitingSend {
+        key: String,
+    },
+    SendUncertain {
+        key: String,
+    },
+    Sent {
+        key: String,
+    },
     Open,
     Hover {
         x: i32,
@@ -370,6 +398,17 @@ struct Card {
     language: String,
 }
 
+struct ReplyPreview {
+    source: String,
+    english: String,
+}
+
+#[derive(Clone, Copy)]
+struct RowLayout {
+    width: f32,
+    height: f32,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum UpdateResult {
@@ -430,8 +469,12 @@ struct Panel {
     jump_to_latest: bool,
     name: String,
     local: bool,
-    messages: Vec<Message>,
+    row_layouts: HashMap<(String, String), RowLayout>,
     card: Option<Card>,
+    previews: HashMap<String, ReplyPreview>,
+    preview_request: Option<(String, String)>,
+    send_request: Option<String>,
+    waiting_send: bool,
     drafts: HashMap<String, String>,
     emoji_drafts: HashMap<String, Vec<GameEmoji>>,
     emojis: Vec<GameEmoji>,
@@ -567,8 +610,12 @@ impl Panel {
             jump_to_latest: false,
             name: String::new(),
             local: false,
-            messages: Vec::new(),
+            row_layouts: HashMap::new(),
             card: None,
+            previews: HashMap::new(),
+            preview_request: None,
+            send_request: None,
+            waiting_send: false,
             drafts: HashMap::new(),
             emoji_drafts: HashMap::new(),
             emojis: Vec::new(),
@@ -641,9 +688,10 @@ impl Panel {
                     "Je t’attends sur la terrasse.",
                 ),
             ];
+            let mut messages = Vec::new();
             for (index, (incoming, original, translation)) in samples.into_iter().enumerate() {
                 let id = index.to_string();
-                panel.messages.push(Message {
+                messages.push(Message {
                     id,
                     author: if incoming { "Jamie" } else { "Moi" }.into(),
                     time: format!("21:{:02}", 12 + index),
@@ -660,7 +708,7 @@ impl Panel {
                 live: false,
                 live_error: String::new(),
                 translating: Vec::new(),
-                messages: panel.messages.clone(),
+                messages: messages.clone(),
             });
             panel.tabs.push(ChatTab {
                 key: panel.chat.clone(),
@@ -669,7 +717,7 @@ impl Panel {
                 live: false,
                 live_error: String::new(),
                 translating: Vec::new(),
-                messages: panel.messages.clone(),
+                messages,
             });
             panel.tabs.push(ChatTab {
                 key: "demo-2".into(),
@@ -757,12 +805,10 @@ impl Panel {
         if let Some(tab) = self.tabs.iter().find(|tab| tab.key == self.chat) {
             self.name = tab.name.clone();
             self.local = tab.local;
-            self.messages = tab.messages.clone();
             self.live = tab.live;
         } else {
             self.name.clear();
             self.local = false;
-            self.messages.clear();
             self.live = false;
         }
     }
@@ -928,6 +974,140 @@ impl Panel {
         }
     }
 
+    fn apply_chat_delta(&mut self, keys: Vec<String>, changes: Vec<ChatDelta>) -> Vec<ChatTab> {
+        let had_tabs = !self.tabs.is_empty();
+        let open: HashSet<_> = keys.iter().collect();
+        if self.tabs.iter().any(|tab| !open.contains(&tab.key)) {
+            self.row_layouts.retain(|(key, _), _| open.contains(key));
+            self.reading_history.retain(|key| open.contains(key));
+        }
+        let mut current: HashMap<_, _> = std::mem::take(&mut self.tabs)
+            .into_iter()
+            .map(|tab| (tab.key.clone(), tab))
+            .collect();
+        self.unread.retain(|key, _| keys.contains(key));
+        for ChatDelta {
+            mut tab,
+            reset,
+            order,
+            removed,
+        } in changes
+        {
+            if reset {
+                self.row_layouts.retain(|(key, _), _| key != &tab.key);
+            } else {
+                for row in &tab.messages {
+                    self.row_layouts.remove(&(tab.key.clone(), row.id.clone()));
+                }
+                for id in removed {
+                    self.row_layouts.remove(&(tab.key.clone(), id));
+                }
+            }
+            let unread = self.unread.entry(tab.key.clone()).or_default();
+            if let Some(previous) = current.remove(&tab.key) {
+                if reset {
+                    unread.clear();
+                    self.reading_history.remove(&tab.key);
+                    if let Some(last) = tab.messages.last().filter(|row| row.incoming) {
+                        unread.insert(last.id.clone());
+                    }
+                } else {
+                    let mut messages = previous.messages;
+                    if let Some(order) = order {
+                        let new_positions: HashMap<_, _> = order
+                            .iter()
+                            .enumerate()
+                            .map(|(index, id)| (id, index))
+                            .collect();
+                        let first_new = messages
+                            .iter()
+                            .rev()
+                            .find_map(|row| new_positions.get(&row.id))
+                            .map_or(0, |index| index + 1);
+                        let mut rows: HashMap<_, _> = messages
+                            .into_iter()
+                            .map(|row| (row.id.clone(), row))
+                            .collect();
+                        let tail: HashSet<_> = order[first_new..].iter().collect();
+                        for row in tab.messages.drain(..) {
+                            if row.incoming && !rows.contains_key(&row.id) && tail.contains(&row.id)
+                            {
+                                unread.insert(row.id.clone());
+                            } else if !row.incoming {
+                                unread.remove(&row.id);
+                            }
+                            rows.insert(row.id.clone(), row);
+                        }
+                        let kept: HashSet<_> = order.iter().collect();
+                        unread.retain(|id| kept.contains(id));
+                        messages = order.iter().filter_map(|id| rows.remove(id)).collect();
+                    } else {
+                        for row in tab.messages.drain(..) {
+                            if let Some(previous) =
+                                messages.iter_mut().rfind(|old| old.id == row.id)
+                            {
+                                if !row.incoming {
+                                    unread.remove(&row.id);
+                                }
+                                *previous = row;
+                            } else {
+                                if row.incoming {
+                                    unread.insert(row.id.clone());
+                                }
+                                messages.push(row);
+                            }
+                        }
+                    }
+                    tab.messages = messages;
+                }
+                current.insert(tab.key.clone(), tab);
+            } else {
+                if had_tabs && let Some(last) = tab.messages.last().filter(|row| row.incoming) {
+                    unread.insert(last.id.clone());
+                }
+                current.insert(tab.key.clone(), tab);
+            }
+        }
+        self.unread.retain(|_, unread| !unread.is_empty());
+        keys.iter().filter_map(|key| current.remove(key)).collect()
+    }
+
+    fn sync_chats(
+        &mut self,
+        active: String,
+        hwnd: isize,
+        live_blocked: String,
+        tabs: Vec<ChatTab>,
+        new_private: bool,
+    ) {
+        let reopened = if active.is_empty() || active == self.last_game_tab {
+            false
+        } else {
+            self.last_game_tab.clone_from(&active);
+            self.reopen_chat(&active)
+        };
+        let keep =
+            tabs.iter().any(|tab| tab.key == self.chat) && !self.closed_tabs.contains(&self.chat);
+        self.active_chat = active;
+        self.tabs = tabs;
+        let new_private_without_draft = new_private
+            && self.draft.trim().is_empty()
+            && self.emoji_drafts.get(&self.chat).is_none_or(Vec::is_empty);
+        let key = if (reopened || new_private_without_draft) && !self.busy {
+            self.active_chat.clone()
+        } else if keep || self.send_request.is_some() {
+            self.chat.clone()
+        } else {
+            self.preferred_chat(&self.active_chat)
+        };
+        self.live_blocked = live_blocked;
+        self.game = hwnd as HWND;
+        self.select_chat(key);
+        if !self.hidden && self.chat.is_empty() && self.draft.is_empty() && self.notice.is_empty() {
+            self.notice = "Rejoins une room dans 3DXChat.".into();
+        }
+    }
+
     fn event(&mut self, ctx: &Context, event: Event) {
         match event {
             Event::Chats {
@@ -936,45 +1116,33 @@ impl Panel {
                 tabs,
                 live_blocked,
             } => {
+                self.row_layouts.clear();
                 self.update_unread(&tabs);
                 let new_private_chat = tabs.iter().any(|tab| tab.key == active && !tab.local)
                     && !self.tabs.iter().any(|tab| tab.key == active);
-                let reopened = if active.is_empty() || active == self.last_game_tab {
-                    false
-                } else {
-                    self.last_game_tab.clone_from(&active);
-                    self.reopen_chat(&active)
-                };
-                let keep = tabs.iter().any(|tab| tab.key == self.chat)
-                    && !self.closed_tabs.contains(&self.chat);
-                self.active_chat = active;
-                self.tabs = tabs;
-                let new_private_without_draft = new_private_chat
-                    && self.draft.trim().is_empty()
-                    && self.emoji_drafts.get(&self.chat).is_none_or(Vec::is_empty);
-                let key = if (reopened || new_private_without_draft) && !self.busy {
-                    self.active_chat.clone()
-                } else if keep {
-                    self.chat.clone()
-                } else {
-                    self.preferred_chat(&self.active_chat)
-                };
-                self.live_blocked = live_blocked;
-                self.game = hwnd as HWND;
-                self.select_chat(key);
-                self.drafts
-                    .retain(|key, _| self.tabs.iter().any(|tab| tab.key == *key));
-                self.emoji_drafts
-                    .retain(|key, _| self.tabs.iter().any(|tab| tab.key == *key));
-                if !self.hidden
-                    && self.chat.is_empty()
-                    && self.draft.is_empty()
-                    && self.notice.is_empty()
-                {
-                    self.notice = "Rejoins une room dans 3DXChat.".into();
-                }
+                self.sync_chats(active, hwnd, live_blocked, tabs, new_private_chat);
+            }
+            Event::ChatDelta {
+                active,
+                hwnd,
+                live_blocked,
+                keys,
+                tabs,
+            } => {
+                let new_private_chat = tabs
+                    .iter()
+                    .any(|delta| delta.tab.key == active && !delta.tab.local)
+                    && !self.tabs.iter().any(|tab| tab.key == active);
+                let tabs = self.apply_chat_delta(keys, tabs);
+                self.sync_chats(active, hwnd, live_blocked, tabs, new_private_chat);
             }
             Event::Settings { saved, options } => {
+                if self.settings.provider != options.provider
+                    || self.settings.model != options.model
+                    || self.settings.reply_tone != options.reply_tone
+                {
+                    self.previews.clear();
+                }
                 self.settings = options;
                 if saved {
                     self.close_settings();
@@ -1027,9 +1195,24 @@ impl Panel {
                 original,
                 language,
             } => {
-                self.busy = false;
                 self.notice.clear();
-                if key == self.chat || language == "EN" {
+                if language == "EN" {
+                    if let Some((request_key, source)) = self.preview_request.take() {
+                        self.busy = false;
+                        if request_key == key {
+                            self.previews.insert(
+                                key,
+                                ReplyPreview {
+                                    source,
+                                    english: text,
+                                },
+                            );
+                        }
+                    }
+                } else if key == self.chat {
+                    if self.send_request.is_none() && self.preview_request.is_none() {
+                        self.busy = false;
+                    }
                     self.card = Some(Card {
                         translation: text,
                         original,
@@ -1037,8 +1220,11 @@ impl Panel {
                     });
                 }
             }
-            Event::Emojis { entries } => self.emojis = entries,
-            Event::Commit { key, hwnd } => {
+            Event::Emojis { entries } => {
+                self.emojis = entries;
+                self.row_layouts.clear();
+            }
+            Event::Commit { key, hwnd, text } => {
                 let game = hwnd as HWND;
                 let active = unsafe { GetForegroundWindow() };
                 if key != self.chat
@@ -1047,27 +1233,64 @@ impl Panel {
                 {
                     self.send(json!({"action": "cancel"}));
                     self.busy = false;
+                    self.send_request = None;
                     self.notice = "Reviens au panneau pour envoyer ce brouillon.".into();
                     return;
+                }
+                let source = self.reply_source();
+                if !saisie::is_roll_command(&source) {
+                    self.previews.insert(
+                        key.clone(),
+                        ReplyPreview {
+                            source,
+                            english: text,
+                        },
+                    );
                 }
                 self.card = None;
                 unsafe {
                     SetForegroundWindow(game);
                 }
-                self.send(json!({"action": "commit", "key": key}));
+                if !self.send(json!({"action": "commit", "key": key})) {
+                    self.send_request = None;
+                }
             }
             Event::Failed { text, reopen } => {
                 self.busy = false;
+                self.waiting_send = false;
+                self.preview_request = None;
+                self.send_request = None;
                 self.notice = text;
                 if reopen {
                     self.open(ctx);
                 }
             }
-            Event::Sent => {
+            Event::AwaitingSend { key } => {
+                self.waiting_send = self.send_request.as_ref() == Some(&key);
+            }
+            Event::SendUncertain { key } => {
                 self.busy = false;
-                self.draft.clear();
-                self.emoji_drafts.remove(&self.chat);
-                self.draft_chat.clear();
+                self.waiting_send = false;
+                self.send_request = None;
+                if key == self.chat {
+                    self.notice =
+                        "Envoi non confirmé. Vérifie le chat du jeu avant de réessayer.".into();
+                }
+                if unsafe { GetForegroundWindow() } == self.game {
+                    self.open(ctx);
+                }
+            }
+            Event::Sent { key } => {
+                self.busy = false;
+                self.waiting_send = false;
+                self.send_request = None;
+                if key == self.chat {
+                    self.draft.clear();
+                    self.draft_chat.clear();
+                }
+                self.drafts.remove(&key);
+                self.emoji_drafts.remove(&key);
+                self.previews.remove(&key);
                 self.card = None;
                 self.notice.clear();
                 if unsafe { GetForegroundWindow() } == self.game {
@@ -1092,6 +1315,9 @@ impl Panel {
             }
             Event::Offline => {
                 self.busy = false;
+                self.waiting_send = false;
+                self.preview_request = None;
+                self.send_request = None;
                 self.notice = "Le moteur est arrêté. Relance le traducteur.".into();
                 self.hover.hide();
                 if self.updates.pending() {
@@ -1111,7 +1337,7 @@ impl Panel {
         self.select_chat(key);
         self.open(ctx);
         self.hover.hide();
-        let Some(message) = self.messages.iter().find(|msg| msg.id == id) else {
+        let Some(message) = self.messages().iter().find(|msg| msg.id == id) else {
             self.notice = "Ce message n’est plus disponible.".into();
             return;
         };
@@ -1129,7 +1355,7 @@ impl Panel {
         }
     }
 
-    fn reply(&mut self, preview: bool) {
+    fn reply_source(&self) -> String {
         let mut text = self.draft.trim().to_owned();
         // A dice command must reach the game without emoji markup.
         if !saisie::is_roll_command(&text)
@@ -1142,6 +1368,11 @@ impl Panel {
                 text.push_str(&format!("<sprite name=\"{}\">", emoji.name));
             }
         }
+        text
+    }
+
+    fn reply(&mut self, preview: bool) {
+        let text = self.reply_source();
         if self.busy || text.is_empty() {
             return;
         }
@@ -1153,9 +1384,28 @@ impl Panel {
             self.notice = "Ouvre la discussion choisie dans 3DXChat.".into();
             return;
         }
+        let current_preview = self
+            .previews
+            .get(&self.chat)
+            .filter(|draft| draft.source == text);
+        if preview && current_preview.is_some() {
+            self.focus_entry = false;
+            return;
+        }
         self.emoji_open = false;
-        self.busy = self.send(json!({"action": if preview {"preview"} else {"send"},
-                                    "text": text, "key": self.chat}));
+        let command = if let Some(edited) = current_preview.filter(|_| !preview) {
+            json!({"action": "send_preview", "text": edited.english, "source": text, "key": self.chat})
+        } else {
+            json!({"action": if preview {"preview"} else {"send"}, "text": text, "key": self.chat})
+        };
+        self.busy = self.send(command);
+        if self.busy {
+            if preview {
+                self.preview_request = Some((self.chat.clone(), text));
+            } else {
+                self.send_request = Some(self.chat.clone());
+            }
+        }
     }
 
     fn emoji_picker(&mut self, ui: &mut Ui) {
@@ -1251,6 +1501,13 @@ impl Panel {
             .map_or(&[], |tab| tab.translating.as_slice())
     }
 
+    fn messages(&self) -> &[Message] {
+        self.tabs
+            .iter()
+            .find(|tab| tab.key == self.chat)
+            .map_or(&[], |tab| tab.messages.as_slice())
+    }
+
     fn translate_messages(&mut self, ids: Vec<String>) {
         if !ids.is_empty() {
             self.send(json!({"action": "translate_messages", "key": self.chat, "ids": ids}));
@@ -1260,7 +1517,13 @@ impl Panel {
     fn conversation_thread(&mut self, ui: &mut Ui, height: f32) {
         let mut clicked = None;
         let jump = std::mem::take(&mut self.jump_to_latest);
-        let queued = self.translation_queue();
+        let messages = self
+            .tabs
+            .iter()
+            .find(|tab| tab.key == self.chat)
+            .map_or(&[][..], |tab| tab.messages.as_slice());
+        let queued: HashSet<_> = self.translation_queue().iter().cloned().collect();
+        let mut row_layouts = std::mem::take(&mut self.row_layouts);
         let appearance = &self.settings.appearance;
         let waiting = self.unread.contains_key(&self.chat) && !self.hidden;
         let mut latest_visible = false;
@@ -1284,7 +1547,18 @@ impl Panel {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 let width = ui.available_width() - 3.0;
                 let mut last_row = None;
-                for message in &self.messages {
+                for message in messages {
+                    let cache_key = (self.chat.clone(), message.id.clone());
+                    let top = ui.cursor().top();
+                    let bounds = ui.clip_rect().expand(80.0);
+                    if let Some(layout) = row_layouts.get(&cache_key)
+                        && layout.width == width
+                        && (top > bounds.bottom() || top + layout.height < bounds.top())
+                    {
+                        let placeholder = ui.allocate_space(vec2(width, layout.height)).1;
+                        last_row = Some(placeholder);
+                        continue;
+                    }
                     let leading = message.incoming || message.author.is_empty();
                     let layout = Layout::top_down(if leading { Align::Min } else { Align::Max });
                     let row = ui.allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
@@ -1377,6 +1651,13 @@ impl Panel {
                         });
                     });
                     last_row = Some(row.response.rect);
+                    row_layouts.insert(
+                        cache_key,
+                        RowLayout {
+                            width,
+                            height: row.response.rect.height(),
+                        },
+                    );
                 }
                 if let Some(row) = last_row {
                     if jump {
@@ -1387,6 +1668,7 @@ impl Panel {
                         row.bottom() >= visible.top() && row.bottom() <= visible.bottom() + 2.0;
                 }
             });
+        self.row_layouts = row_layouts;
         let at_bottom =
             output.state.offset.y + output.inner_rect.height() + 1.0 >= output.content_size.y;
         if jump
@@ -1690,7 +1972,15 @@ impl eframe::App for Panel {
         {
             self.translate(ctx, id, key);
         }
-        ctx.request_repaint_after(Duration::from_millis(90));
+        if self.hover_target.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(35));
+        }
+        if let Some(last) = self.last_update_check {
+            let until_check = Duration::from_secs(3600).saturating_sub(last.elapsed());
+            if !until_check.is_zero() {
+                ctx.request_repaint_after(until_check);
+            }
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
@@ -1892,39 +2182,41 @@ impl eframe::App for Panel {
                         ui.label(RichText::new(state).size(10.5).color(panel_muted));
                     }
                     let queued = self.translation_queue();
-                    let remaining: Vec<_> = self
-                        .messages
-                        .iter()
-                        .filter(|message| message.can_translate() && !queued.contains(&message.id))
-                        .map(|message| message.id.clone())
-                        .collect();
-                    let label = if remaining.is_empty() && !queued.is_empty() {
+                    let is_remaining = |message: &&Message| {
+                        message.can_translate() && queued.binary_search(&message.id).is_err()
+                    };
+                    let remaining = self.messages().iter().filter(is_remaining).count();
+                    let label = if remaining == 0 && !queued.is_empty() {
                         format!("Traduction · {}", queued.len())
                     } else {
                         "Tout traduire".into()
                     };
                     let tooltip = if self.settings.provider == "openai" {
-                        format!(
-                            "Traduire les {} messages restants avec OpenAI",
-                            remaining.len()
-                        )
+                        format!("Traduire les {} messages restants avec OpenAI", remaining)
                     } else {
-                        format!("Traduire les {} messages restants", remaining.len())
+                        format!("Traduire les {remaining} messages restants")
                     };
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .add_enabled(
-                                !remaining.is_empty(),
+                    let translate_all = ui
+                        .with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_enabled(
+                                remaining > 0,
                                 Button::new(RichText::new(label).size(12.0).color(text_on(accent)))
                                     .fill(accent)
                                     .corner_radius(8),
                             )
                             .on_hover_text(tooltip)
                             .clicked()
-                        {
-                            self.translate_messages(remaining);
-                        }
-                    });
+                        })
+                        .inner;
+                    if translate_all {
+                        let ids = self
+                            .messages()
+                            .iter()
+                            .filter(is_remaining)
+                            .map(|message| message.id.clone())
+                            .collect();
+                        self.translate_messages(ids);
+                    }
                 });
             }
             let bottom = ui.max_rect().bottom();
@@ -1956,6 +2248,46 @@ impl eframe::App for Panel {
                 && self.draft_chat != self.chat;
             let footer = lower
                 .scope(|ui| {
+                    let source = self.reply_source();
+                    let mut send_edited = false;
+                    if let Some(preview) = self
+                        .previews
+                        .get_mut(&self.chat)
+                        .filter(|preview| preview.source == source && self.send_request.is_none())
+                    {
+                        Frame::new()
+                            .fill(SURFACE)
+                            .corner_radius(10)
+                            .inner_margin(Margin::same(9))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new("Aperçu anglais · modifiable")
+                                        .size(11.0)
+                                        .strong()
+                                        .color(PINK),
+                                );
+                                ui.add_enabled(
+                                    !self.busy,
+                                    TextEdit::singleline(&mut preview.english)
+                                        .id_salt("edited_reply")
+                                        .desired_width(f32::INFINITY),
+                                );
+                                ui.horizontal(|ui| {
+                                    send_edited = ui
+                                        .add_enabled(
+                                            !self.busy
+                                                && !draft_mismatch
+                                                && !preview.english.trim().is_empty(),
+                                            Button::new("Envoyer ce texte"),
+                                        )
+                                        .clicked();
+                                });
+                            });
+                        ui.add_space(5.0);
+                    }
+                    if send_edited {
+                        self.reply(false);
+                    }
                     if let Some(card) = &self.card {
                         Frame::new()
                             .fill(SURFACE)
@@ -2018,7 +2350,12 @@ impl eframe::App for Panel {
                     if self.busy {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(RichText::new("Traduction…").size(11.5).color(panel_muted));
+                            let status = if self.waiting_send {
+                                "Confirmation dans 3DXChat…"
+                            } else {
+                                "Préparation…"
+                            };
+                            ui.label(RichText::new(status).size(11.5).color(panel_muted));
                         });
                     } else if !self.notice.is_empty() {
                         ui.add(
@@ -2074,7 +2411,7 @@ impl eframe::App for Panel {
             };
             let thread_bottom = footer_top - badge_height - 4.0;
             let thread_height = (thread_bottom - thread_top).max(0.0);
-            if self.messages.is_empty() {
+            if self.messages().is_empty() {
                 if !self.chat.is_empty() {
                     ui.label(
                         RichText::new(if self.local {

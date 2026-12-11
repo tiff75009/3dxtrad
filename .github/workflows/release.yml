@@ -49,6 +49,8 @@ jobs:
       - name: Compiler et vérifier l’installation
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          .\.venv\Scripts\python.exe -m unittest discover -s tests
           .\compiler_distribution.ps1 -OutputPath '.\dist\3dxtrad-setup-x64.exe'
           .\verifier_distribution.ps1 -InstallerPath '.\dist\3dxtrad-setup-x64.exe' -SkipWindowCheck
       - name: Publier l’installateur sur GitHub Releases
