@@ -124,7 +124,8 @@ impl Panel {
                     if emoji.clicked() {
                         self.emoji_open = !self.emoji_open;
                     }
-                    let edit_space = (ui.available_width() - ICON_SIZE - 43.0).max(64.0);
+                    let edit_space =
+                        (ui.available_width() - ICON_SIZE - ui.spacing().item_spacing.x).max(64.0);
                     let edit = ui.add_enabled(
                         !self.busy,
                         TextEdit::singleline(&mut self.draft)
@@ -164,17 +165,6 @@ impl Panel {
                     let ready = !self.busy && (!self.draft.trim().is_empty() || has_emojis);
                     let can_send = ready && !self.chat.is_empty() && !draft_mismatch;
                     let roll = is_roll_command(&self.draft);
-                    let preview = ui
-                        .add_enabled(
-                            ready && !roll,
-                            Button::new(RichText::new("EN").size(11.0).strong().color(soft))
-                                .fill(surface.lerp_to_gamma(ink, 0.075))
-                                .corner_radius(8)
-                                .min_size(vec2(31.0, 27.0)),
-                        )
-                        .on_disabled_hover_text("Les lancers sont envoyés directement au jeu")
-                        .on_hover_text("Aperçu anglais · Maj+Entrée")
-                        .clicked();
                     let send = icon_button(
                         ui,
                         Icon::Send,
@@ -193,12 +183,10 @@ impl Panel {
                     )
                     .clicked();
                     let enter = (edit.has_focus() || edit.lost_focus())
-                        && ui.input(|input| input.key_pressed(Key::Enter));
-                    let shift = ui.input(|input| input.modifiers.shift);
-                    if (preview || enter && shift) && ready && !roll {
-                        self.reply(true);
-                    } else if (send || enter && !shift) && can_send {
-                        self.reply(false);
+                        && ui
+                            .input(|input| input.key_pressed(Key::Enter) && !input.modifiers.shift);
+                    if (send || enter) && can_send {
+                        self.reply();
                     }
                 });
             });

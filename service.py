@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 import windows as win
 from cache_traduction import TranslationCache
 from fournisseurs import OpenAIError, Settings, translate_openai
-from memoire_jeu import GameMemory
+from memoire_jeu import GameMemory, Message
 from messages_jeu import (is_roll_command, outgoing, preserve_reply_punctuation, style_local_reply,
                           translated_roll, with_sprites)
 from mises_a_jour import Updater
@@ -154,6 +154,15 @@ class SendAttempt:
     retried: bool = False
 
 
+@dataclass
+class ProfileRequest:
+    key: str
+    name: str
+    message: Message | None
+    deadline: float
+    step: str = "locate"
+
+
 class Service:
     def __init__(self):
         self.events = queue.Queue()
@@ -178,9 +187,7 @@ class Service:
         self.receipts = []
         self.dispatch = 0
         self.sending = None
-        self.overlay = None
-        self.hover_origin = None
-        self.hover_since = 0.0
+        self.profile = None
         self.hotkey_thread = None
         self.live_running = False
         self.live_blocked = ""
@@ -210,7 +217,7 @@ class Service:
         return ("connected", None)
 
     def find_game(self):
-        if self.connecting or self.pending or self.sending:
+        if self.connecting or self.pending or self.sending or self.profile:
             return
         hwnd = win.game_window()
         if hwnd is None and self.hwnd and win.is_window(self.hwnd):
@@ -239,8 +246,8 @@ class Service:
             emit("notice", text="Ouvre 3DXChat et rejoins une room.")
 
     def read_chat(self):
-        frame = win.client(self.hwnd) if self.source else None
-        self.snapshot, snapshots = self.source.conversations(frame) if self.source else (None, ())
+        frame = win.client(self.hwnd) if self.source and self.closed_tabs else None
+        self.snapshot, snapshots = self.source.conversations(None) if self.source else (None, ())
         self.refresh_active_tab_rect(frame)
         if self.source and not self.emojis_sent and (emojis := self.source.emojis()):
             self.emojis_sent = True
@@ -435,43 +442,6 @@ class Service:
         emit("chat_delta", active=active, hwnd=self.hwnd or 0, live_blocked=self.live_blocked,
              keys=list(self.tabs), tabs=changes)
 
-    def hide_hover(self):
-        if self.overlay:
-            self.overlay = None
-            emit("hover_off")
-        self.hover_origin = None
-
-    def poll_hover(self):
-        if not self.snapshot or not self.snapshot.viewport or win.foreground() != self.hwnd:
-            self.hide_hover()
-            return
-        point = win.pointer()
-        if self.overlay:
-            key, msg, bridge = self.overlay
-            if key == self.snapshot.key and bridge.contains(point) and any(
-                    row.key == msg for row in self.snapshot.messages):
-                return
-            self.hide_hover()
-        viewport = self.snapshot.viewport
-        if not viewport.contains(point) or win.at(point) != self.hwnd:
-            self.hover_origin = None
-            return
-        origin = self.hover_origin
-        now = time.monotonic()
-        if origin is None or max(abs(a - b) for a, b in zip(origin, point)) > 3:
-            self.hover_origin, self.hover_since = point, now
-            return
-        if now - self.hover_since < 0.32:
-            return
-        for msg in reversed(self.snapshot.messages):
-            if msg.rectangle and msg.rectangle.contains(point):
-                x, y = point
-                left = min(x + 10, viewport.right - 91)
-                bridge = win.Rect(min(x - 4, left), y - 15, max(x + 6, left + 91), y + 15)
-                self.overlay = self.snapshot.key, msg.key, bridge
-                emit("hover", x=left, y=y - 15, id=identifier(msg.key), key=conversation_id(self.snapshot))
-                return
-
     def refresh_active_tab_rect(self, frame):
         snapshot = self.snapshot
         if self.source and frame and snapshot and conversation_id(snapshot) in self.closed_tabs:
@@ -499,6 +469,9 @@ class Service:
 
     def process(self, command):
         action = command.get("action")
+        if action == "profile":
+            self.request_profile(command.get("key"), command.get("id"))
+            return
         if action in {"check_update", "download_update"}:
             version = command.get("version")
             if not isinstance(version, str):
@@ -595,68 +568,29 @@ class Service:
         if action == "cancel":
             self.pending = None
             return
-        if action not in {"translate", "preview", "send", "send_preview"}:
+        if action != "send":
             return
-        sending = action in {"send", "send_preview"}
-        if sending and (self.pending or self.sending):
+        if self.pending or self.sending or self.profile:
             emit("failed", text="L’envoi précédent est encore en cours.")
             return
-        if sending:
-            self.read_chat()
-        snap = self.snapshot
-        key = conversation_id(snap) if snap else ""
-        settings = self.settings
-        if action == "translate":
-            key = command.get("key")
-            tab = self.tabs.get(key)
-            msg = next((msg for msg in tab.history if identifier(msg.key) == command.get("id")), None) if tab else None
-            if not msg:
-                emit("failed", text="Ce message n’est plus disponible.")
-                return
-            if msg.kind == "roll":
-                emit("translation", key=key, text=translated_roll(msg.text) or msg.text,
-                     original=msg.text, language="FR", id=identifier(msg.key))
-                return
-            if cached := tab.translated.get(msg.key):
-                emit("translation", key=key, text=cached, original=msg.text, language="FR",
-                     id=identifier(msg.key))
-                return
-            self.job(lambda: (
-                "translation", key,
-                with_sprites(msg.text, lambda phrase: self.translate(phrase, "en-fr", settings, self.engine)),
-                msg.text, identifier(msg.key)))
-            return
-        raw_text = command.get("text", "")
-        text = raw_text if action == "send_preview" else compact(raw_text)
+        text = compact(command.get("text", ""))
         if not text:
             emit("failed", text="Écris un message ou ajoute un émoji.")
             return
-        destination = command.get("key") if sending else command.get("key", key)
+        self.read_chat()
+        destination = command.get("key")
         target = self.tabs.get(destination)
-        if sending and (not target or destination not in self.open_keys):
+        if not target or destination not in self.open_keys:
             emit("failed", text="Cette discussion n’est plus ouverte dans le jeu.")
             return
-        reply = Reply(self.source, self.hwnd, target.conversation) if sending else None
-        if action == "send_preview":
-            source = command.get("source", "").strip()
-            emote = source.casefold().startswith("/me ")
-            if (not text.strip() or any(ord(char) < 32 for char in text)
-                    or (emote and (not text.startswith("/me ") or not text[4:].strip()
-                                   or text[4:].lstrip().startswith("/")))
-                    or (not emote and text.lstrip().startswith("/"))):
-                emit("failed", text="Corrige l’aperçu. Garde /me au début d’une action et écris sur une seule ligne.")
-                return
+        reply = Reply(self.source, self.hwnd, target.conversation)
+        if is_roll_command(text):
             self.prepare_send(destination, text, reply)
             return
-        if is_roll_command(text):
-            if reply:
-                self.prepare_send(destination, text, reply)
-            else:
-                emit("failed", text="Envoie la commande avec Entrée pour lancer les dés.")
-            return
+        settings = self.settings
         self.job(lambda: ("reply", destination,
                           outgoing(text, lambda phrase: self.translate_reply(phrase, settings)),
-                          reply, ""))
+                          reply))
 
     def finish_job(self, result):
         if result[0] == "connected":
@@ -701,28 +635,91 @@ class Service:
             self.publish()
             self.update_live()
             return
-        kind, key, text, extra, message_id = result
-        if kind == "translation":
-            tab = self.tabs.get(key)
-            if tab and text:
-                msg = next((msg for msg in tab.history
-                            if identifier(msg.key) == message_id and msg.text == extra), None)
-                if msg:
-                    self.remember(tab, [(msg, text)])
-                    tab.seen.add(msg.key)
-                    tab.requested.discard(msg.key)
-                    self.publish()
-            emit("translation", key=key, text=text, original=extra, language="FR", id=message_id)
-        elif not text or (text.startswith("/") and not text.startswith("/me ")):
+        _, key, text, reply = result
+        if not text or (text.startswith("/") and not text.startswith("/me ")):
             emit("failed", text="La traduction est vide ou commence par une commande du jeu.")
-        elif extra:
-            self.prepare_send(key, text, extra)
         else:
-            emit("translation", key=key, text=text, original="", language="EN")
+            self.prepare_send(key, text, reply)
 
     def prepare_send(self, key, text, reply):
         self.pending = key, text, reply, time.monotonic() + 5.0
-        emit("commit", key=key, text=text, hwnd=reply.hwnd)
+        emit("commit", key=key, hwnd=reply.hwnd)
+
+    def request_profile(self, key, message_id):
+        if self.profile or self.pending or self.sending:
+            emit("notice", text="Une action est déjà en cours dans 3DXChat.")
+            return
+        tab = self.tabs.get(key) if isinstance(key, str) else None
+        if not self.source or not tab or key not in self.open_keys:
+            emit("notice", text="Ouvre cette discussion dans 3DXChat.")
+            return
+        message = None
+        name = tab.conversation.name
+        if tab.conversation.local:
+            message = next((msg for msg in tab.history if identifier(msg.key) == message_id), None)
+            if not message or not message.author.strip() or not message.sender or message.sender == self.own_id:
+                emit("notice", text="Le joueur de ce message n’est plus identifiable.")
+                return
+            name = message.author
+        self.profile = ProfileRequest(key, name.strip(), message, time.monotonic() + 1.2)
+
+    def advance_profile(self, now):
+        request = self.profile
+        if request is None:
+            return
+        try:
+            hwnd = self.hwnd
+            frame = win.client(hwnd) if self.source and win.foreground() == hwnd else None
+            if not frame:
+                raise RuntimeError("3DXChat doit être au premier plan pour ouvrir un profil.")
+            if now >= request.deadline:
+                raise RuntimeError("3DXChat n’a pas affiché le menu Profil du joueur.")
+            menu = self.source.profile_menu(frame)
+            if menu:
+                name, button = menu
+                if name.casefold() != request.name.casefold():
+                    raise RuntimeError("Le menu du jeu affiche un autre joueur. Ferme-le et réessaie.")
+                win.click(hwnd, button.center)
+                self.profile = None
+                return
+            if request.step == "menu":
+                return
+            _, tabs = self.source.conversations(None, include_messages=False)
+            chat = next((tab for tab in tabs if conversation_id(tab) == request.key), None)
+            if not chat:
+                raise RuntimeError("Cette discussion n’est plus ouverte dans le jeu.")
+            if request.message is None:
+                point = self.profile_tab_point(frame, chat)
+            else:
+                current = self.source.conversation(frame, include_messages=False, allow_local=True)
+                if not current or current.key != chat.key:
+                    if request.step == "local":
+                        return
+                    rect = self.source.chat_tab_rect(chat.key, frame)
+                    if not rect or not frame.contains(rect.center):
+                        raise RuntimeError("L’onglet Local n’est pas visible dans le jeu.")
+                    win.click(hwnd, rect.center)
+                    request.step = "local"
+                    return
+                point = self.source.profile_message_point(current, request.message, frame)
+                if point is None:
+                    peer = next((tab for tab in tabs if not tab.local and
+                                 tab.key[1] == request.message.sender and
+                                 tab.name.strip().casefold() == request.name.casefold()), None)
+                    if not peer:
+                        raise RuntimeError("Le message n’est plus visible dans le Local de 3DXChat.")
+                    point = self.profile_tab_point(frame, peer)
+            win.click(hwnd, point, right=True)
+            request.step = "menu"
+        except (RuntimeError, ValueError, OSError) as exc:
+            self.profile = None
+            emit("notice", text=str(exc))
+
+    def profile_tab_point(self, frame, chat):
+        rect = self.source.chat_tab_rect(chat.key, frame)
+        if not rect or not frame.contains(rect.center) or rect.size[0] < 32:
+            raise RuntimeError("L’onglet du joueur n’est pas visible dans le jeu.")
+        return rect.x + min(22, rect.size[0] // 2), rect.center[1]
 
     def commit(self, key):
         pending, self.pending = self.pending, None
@@ -825,7 +822,7 @@ class Service:
         try:
             while not self.cancelled.is_set():
                 try:
-                    timeout = 0.012 if self.active_tab_rect or self.sending else 0.065
+                    timeout = 0.012 if self.active_tab_rect or self.sending or self.profile else 0.065
                     event, data = self.events.get(timeout=timeout)
                     if event == "quit":
                         break
@@ -853,6 +850,7 @@ class Service:
                     emit("failed", text=str(exc))
                 now = time.monotonic()
                 self.advance_send(now)
+                self.advance_profile(now)
                 if now >= next_find:
                     self.find_game()
                     next_find = now + 1
@@ -864,7 +862,6 @@ class Service:
                 if self.pending and now > self.pending[3]:
                     self.pending = None
                     emit("failed", text="L’envoi a expiré. Ton brouillon est conservé.")
-                self.poll_hover()
                 if self.closed_tabs:
                     self.poll_game_tab()
         finally:

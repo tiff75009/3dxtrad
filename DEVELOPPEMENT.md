@@ -19,10 +19,9 @@ Pour ouvrir la démo avec des conversations fictives, lance cette commande dans 
 | Fichier | Rôle |
 |---|---|
 | `interface/src/main.rs` | Fenêtre de chat, bulles, onglets, non-lus et communication avec le moteur |
-| `interface/src/saisie.rs` | Barre de saisie, émojis, aperçu anglais et bouton d’envoi |
+| `interface/src/saisie.rs` | Barre de saisie, émojis et bouton d’envoi |
 | `interface/src/reglages.rs` | Paramètres et aperçu d’apparence |
 | `interface/src/resize.rs` | Redimensionnement et clics à travers les zones vides |
-| `interface/src/survol.rs` | Bouton de traduction au survol dans le jeu |
 | `service.py` | Suivi des conversations, mode Live et coordination de la traduction |
 | `memoire_jeu.py` | Lecture du chat de 3DXChat. Les structures utilisées correspondent au client 3.4 |
 | `moteur.py` et `fournisseurs.py` | Traduction locale, intégration OpenAI et préférences |

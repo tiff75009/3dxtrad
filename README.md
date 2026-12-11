@@ -2,10 +2,9 @@
 
 Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une room dans 3DXChat. La connexion initiale peut prendre quelques secondes.
 
-- Survole un message dans le jeu et clique sur **Traduire**, ou choisis un message directement dans le panneau.
-- Écris en français et clique sur **Envoyer** ou appuie sur **Entrée** pour envoyer en anglais. Le bouton **EN** affiche un aperçu, tout comme **Maj+Entrée**. Commence ton message par `/me ` pour l’envoyer comme une action dans le jeu.
-- Après un aperçu, tu peux retoucher l’anglais et cliquer sur **Envoyer ce texte**. 3dxtrad envoie ce texte tel quel et évite un deuxième appel à OpenAI. La confirmation se fait en arrière-plan. Si elle expire, **Récupérer le texte** te permet de reprendre le brouillon une fois le champ libre.
-- Dans **Paramètres → Traduction → Ton de mes messages**, choisis **Abrégé**, **Naturel**, **Familier** ou **Soutenu**. Les trois premiers gardent le style chat en évitant les points finaux ajoutés. Le ton s’applique à l’aperçu et à l’envoi. Avec le moteur local, les différences de formulation reposent sur des règles simples.
+- Écris en français et clique sur **Envoyer** ou appuie sur **Entrée** pour envoyer en anglais. Commence ton message par `/me ` pour l’envoyer comme une action dans le jeu.
+- La confirmation se fait en arrière-plan. Si elle expire, **Récupérer le texte** remet le brouillon dans le champ de saisie.
+- Dans **Paramètres → Traduction → Ton de mes messages**, choisis **Abrégé**, **Naturel**, **Familier** ou **Soutenu**. Les trois premiers gardent le style chat en évitant les points finaux ajoutés. Avec le moteur local, les différences de formulation reposent sur des règles simples.
 - Saisis `/roll`, `/rollx` ou une variante numérique comme `/roll100` et appuie sur **Entrée**. 3dxtrad transmet la commande au jeu telle quelle, sans traduction.
 - Le bouton **☺** ouvre les émojis de 3DXChat. Sélectionne-les dans la grille, puis clique sur un émoji ajouté au brouillon pour le retirer. Les extras s’affichent sous leur nom quand ils n’ont pas d’équivalent Unicode.
 - Fais défiler le fil pour relire la discussion. Il suit les nouveaux messages tant que tu es en bas. Le panneau reste visible à l’envoi.
@@ -13,8 +12,9 @@ Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une roo
 - **Live** active ou désactive la traduction automatique de l’onglet affiché. Tous les onglets démarrent en mode normal. Une pulsation verte signale les onglets en Live.
 - Un onglet contenant des messages non lus pulse en ambre et affiche leur nombre. Ouvre l’onglet ou descends en bas du fil pour les marquer comme lus.
 - Dans **Paramètres → Interface**, désactive **Clignotement du Local** pour garder son compteur sans animation.
-- **Tout traduire** traduit les messages reçus encore en version originale dans l’onglet affiché. La petite icône à deux flèches traduit une seule bulle. Les deux commandes utilisent le moteur sélectionné dans les deux modes.
+- **Tout traduire** traduit les messages reçus encore en version originale dans l’onglet affiché. Les traductions s’affichent directement dans les bulles. Survole une bulle traduite pour relire le texte original.
 - Les MP ouverts dans 3DXChat apparaissent dans le panneau. Le traducteur sélectionne le canal correspondant dans le jeu au moment de l’envoi.
+- Fais un clic droit sur un onglet MP ou sur un message reçu dans le Local, puis choisis **Voir le profil**. La fiche du joueur s’ouvre dans 3DXChat. Dans le Local, le jeu doit encore afficher un message du joueur ou son onglet MP.
 - La croix d’un MP masque son onglet dans le traducteur. Clique sur le MP dans 3DXChat pour le réafficher. Le Local reste disponible.
 - Les onglets de MP se placent à droite par défaut. Choisis leur côté dans **Paramètres → Interface**, puis clique sur **Enregistrer**.
 - Dans **Paramètres → Apparence**, règle la transparence et les couleurs du fond, de l’accent et de chaque côté de la conversation. L’aperçu montre les couleurs avant l’enregistrement.
@@ -22,7 +22,7 @@ Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une roo
 - **Ctrl+Alt+R** rouvre le panneau depuis le jeu. Fais glisser la barre avec le pseudo pour déplacer le panneau.
 - Garde le champ du jeu vide avant d’envoyer. Le traducteur vérifie le canal actif, le champ de saisie et le texte final avant de valider.
 
-Le panneau garde en mémoire les messages vus tant que le MP reste ouvert. Lorsqu’un message réapparaît après un redémarrage, sa traduction est récupérée depuis le cache local. Les traductions sont protégées par Windows pour ton compte utilisateur. Pour utiliser le bouton de survol, garde le jeu au premier plan. Si le plein écran exclusif masque le bouton, utilise le plein écran fenêtré ou sélectionne le message dans le panneau.
+Le panneau garde en mémoire les messages vus tant que le MP reste ouvert. Lorsqu’un message réapparaît après un redémarrage, sa traduction est récupérée depuis le cache local. Les traductions sont protégées par Windows pour ton compte utilisateur.
 
 ## Traduction avec OpenAI
 

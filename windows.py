@@ -193,11 +193,12 @@ def inject(hwnd, inputs):
         raise RuntimeError("Windows a bloqué la saisie. Vérifie que le jeu et l’outil ont les mêmes droits.")
 
 
-def click(hwnd, point):
+def click(hwnd, point, *, right=False):
     if at(point) != hwnd:
         raise RuntimeError("Le champ de saisie est masqué.")
     set_cursor(*point)
-    inject(hwnd, [Input(0, InputData(mouse=Mouse(0, 0, 0, flag, 0, 0))) for flag in (2, 4)])
+    flags = (8, 16) if right else (2, 4)
+    inject(hwnd, [Input(0, InputData(mouse=Mouse(0, 0, 0, flag, 0, 0))) for flag in flags])
 
 
 def enter(hwnd):

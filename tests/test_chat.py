@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 
 from memoire_jeu import Conversation, Message
 from service import SendReceipt, Service, Tab
+from windows import Rect
 
 
 def message(identifier, text="Hello", sender="self", kind="chat"):
@@ -30,6 +31,7 @@ class ChatTests(unittest.TestCase):
         self.service.receipts = []
         self.service.dispatch = 0
         self.service.sending = None
+        self.service.profile = None
         self.service.pending = None
         self.service.source = Mock()
         self.service.settings = Mock()
@@ -66,15 +68,23 @@ class ChatTests(unittest.TestCase):
 
     @patch("service.emit")
     @patch("service.Reply")
-    def test_edited_preview_sent_as_written_without_translation(self, reply, emit):
+    def test_send_translates_once_before_handing_off_to_the_game(self, reply, emit):
         reply.return_value.hwnd = 1
-        self.service.process({"action": "send_preview", "key": "recipient",
-                              "source": "Tu viens ?", "text": "Want to join me?"})
-        emit.assert_called_with("commit", key="recipient", hwnd=1, text="Want to join me?")
+        self.service.translate_reply = Mock(return_value="See you")
+        self.service.job = Mock(side_effect=lambda job: self.service.finish_job(job()))
+        self.service.process({"action": "send", "key": "recipient", "text": "À plus"})
+        self.service.translate_reply.assert_called_once_with("À plus", self.service.settings)
+        emit.assert_called_once_with("commit", key="recipient", hwnd=1)
+        self.assertEqual(self.service.pending[:3], ("recipient", "See you", reply.return_value))
+
+    @patch("service.emit")
+    @patch("service.Reply")
+    def test_roll_is_sent_without_translation(self, reply, emit):
+        reply.return_value.hwnd = 1
+        self.service.process({"action": "send", "key": "recipient", "text": "/roll100"})
         self.service.job.assert_not_called()
-        self.service.process({"action": "send_preview", "key": "recipient",
-                              "source": "Tu viens ?", "text": "/roll100"})
-        self.assertEqual(emit.call_args.args[0], "failed")
+        emit.assert_called_once_with("commit", key="recipient", hwnd=1)
+        self.assertEqual(self.service.pending[1], "/roll100")
 
     @patch("service.emit")
     def test_send_waits_for_a_new_confirmed_row_in_the_right_chat(self, emit):
@@ -110,6 +120,47 @@ class ChatTests(unittest.TestCase):
         self.assertFalse(roll.matches(message((10, 22), "rolls out 19 of 100", "recipient", "roll"),
                                       chat, "self"))
 
+    @patch("service.win")
+    def test_profile_uses_private_tab_then_verified_native_button(self, win):
+        frame = Rect(0, 0, 250, 250)
+        game_tab = Rect(100, 50, 180, 75)
+        button = Rect(80, 80, 110, 110)
+        win.foreground.return_value = 1
+        win.client.return_value = frame
+        self.service.source.conversations.return_value = None, (self.tab.conversation,)
+        self.service.source.chat_tab_rect.return_value = game_tab
+        self.service.source.profile_menu.side_effect = [None, ("Peer", button)]
+        self.service.process({"action": "profile", "key": "recipient"})
+        now = self.service.profile.deadline - 1
+        self.service.advance_profile(now)
+        win.click.assert_called_once_with(1, (122, 62), right=True)
+        self.service.advance_profile(now + 0.1)
+        win.click.assert_called_with(1, button.center)
+        self.assertIsNone(self.service.profile)
+
+    @patch("service.emit")
+    @patch("service.win")
+    def test_local_profile_only_clicks_menu_for_the_intended_author(self, win, emit):
+        frame = Rect(0, 0, 250, 250)
+        local = conversation("room-local")
+        author = Message(("local-id",), "Other", "Hi", "12:02", None, "player-id")
+        self.service.tabs = {"room-local": Tab(local, history=[author])}
+        self.service.open_keys = {"room-local"}
+        self.service.source.conversations.return_value = local, (local,)
+        self.service.source.conversation.return_value = local
+        self.service.source.profile_message_point.return_value = (52, 94)
+        self.service.source.profile_menu.side_effect = [None, ("Someone Else", frame)]
+        win.foreground.return_value = 1
+        win.client.return_value = frame
+        self.service.process({"action": "profile", "key": "room-local", "id": "local-id"})
+        now = self.service.profile.deadline - 1
+        self.service.advance_profile(now)
+        self.service.source.profile_message_point.assert_called_once_with(local, author, frame)
+        self.service.advance_profile(now + 0.1)
+        win.click.assert_called_once_with(1, (52, 94), right=True)
+        emit.assert_called_once_with("notice", text="Le menu du jeu affiche un autre joueur. Ferme-le et réessaie.")
+        self.assertIsNone(self.service.profile)
+
     @patch("service.emit")
     @patch("service.win.key_state", return_value=0)
     def test_enter_starts_confirmation_after_the_game_consumes_the_text(self, _key_state, emit):
@@ -120,7 +171,7 @@ class ChatTests(unittest.TestCase):
         for _ in range(4):
             self.service.advance_send(self.service.sending.ready_at)
         reply.submit.assert_called_once_with("Hello")
-        emit.assert_called_once_with("commit", key="recipient", hwnd=1, text="Hello")
+        emit.assert_called_once_with("commit", key="recipient", hwnd=1)
         self.assertEqual(self.service.receipts, [])
         self.service.advance_send(self.service.sending.ready_at)
         self.assertIn(("existing",), self.service.receipts[0].known)
@@ -149,9 +200,11 @@ class ChatTests(unittest.TestCase):
     def test_pending_confirmation_does_not_block_the_next_send(self, reply, emit):
         reply.return_value.hwnd = 1
         self.service.receipts = [SendReceipt("recipient", 1, "Hello", set(), 20, None, 1)]
-        self.service.process({"action": "send_preview", "key": "recipient",
-                              "source": "Salut", "text": "Hi"})
-        emit.assert_called_with("commit", key="recipient", hwnd=1, text="Hi")
+        self.service.translate_reply = Mock(return_value="Hi")
+        self.service.job = Mock(side_effect=lambda job: self.service.finish_job(job()))
+        self.service.process({"action": "send", "key": "recipient", "text": "Salut"})
+        emit.assert_called_once_with("commit", key="recipient", hwnd=1)
+        self.assertEqual(self.service.pending[1], "Hi")
 
     @patch("service.emit")
     def test_one_echo_cannot_confirm_two_identical_sends(self, emit):

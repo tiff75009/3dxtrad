@@ -2,6 +2,7 @@
 
 import ctypes as C
 import math
+import re
 import struct
 from ctypes import wintypes as W
 from dataclasses import dataclass
@@ -27,6 +28,7 @@ RECT_LAYOUT = struct.Struct("<14f")
 FIELDS = struct.Struct("<QQQiI")
 LOCAL_CHANNEL = "room-local"
 COMMAND_KINDS = {1: "emote", 2: "roll"}
+CHAT_NICKNAME_START = re.compile(r'^<color=[^>]+><size=[^>]+>[^<]+</size></color>(?:<color=[^>]+>)?')
 
 
 class LayoutError(RuntimeError):
@@ -74,6 +76,8 @@ class GameMemory:
         self.buffer = C.create_string_buffer(4 * 1024 * 1024)
         self.count = C.c_size_t()
         self.manager_class = 0
+        self.graphics_registry = 0
+        self.profile_nodes = None
         self.names = {}
 
     def __enter__(self):
@@ -171,33 +175,49 @@ class GameMemory:
     def locate(self, cancelled):
         # Find the loaded class by name and validate its field table, without session addresses.
         regions = sorted(self.regions(), key=lambda entry: (entry[1] > 4_000_000, entry[0]))
-        marker = b"\0NewChatManager\0"
-        locations = set()
+        names = {b"\0NewChatManager\0": set(), b"\0GraphicRegistry\0": set()}
         for base, block in self.chunks(regions, 256):
             if cancelled.is_set():
                 return False
-            start = block.find(marker)
-            while start >= 0:
-                address = base + start + 1
-                locations.add(address)
-                start = block.find(marker, start + len(marker))
-        if locations:
-            needles = [POINTER.pack(address) for address in locations]
-            for base, block in self.chunks(regions, 512):
-                if cancelled.is_set():
-                    return False
-                for needle in needles:
-                    offset = block.find(needle)
-                    while offset >= 0:
-                        candidate = base + offset - 16
-                        if candidate % 8 == 0 and offset >= 16 and offset + 112 <= len(block):
-                            if POINTER.unpack_from(block, offset + 104)[0] == candidate:
-                                fields = self.field_names(candidate)
-                                if fields.get(b"_chatContent") == 0x100 and fields.get(b"_inputField") == 0x70:
-                                    self.manager_class = candidate
-                                    return True
-                        offset = block.find(needle, offset + 8)
+            for marker, addresses in names.items():
+                start = block.find(marker)
+                while start >= 0:
+                    addresses.add(base + start + 1)
+                    start = block.find(marker, start + len(marker))
+        checks = (
+            (b"\0NewChatManager\0", "manager_class", {b"_chatContent": 0x100, b"_inputField": 0x70}),
+            (b"\0GraphicRegistry\0", "graphics_registry", {b"m_Graphics": 0x10}),
+        )
+        remaining = {
+            attr: ([POINTER.pack(address) for address in names[marker]], expected)
+            for marker, attr, expected in checks if names[marker]
+        }
+        for base, block in self.chunks(regions, 512):
+            if cancelled.is_set():
+                return False
+            for attr, (needles, expected) in remaining.copy().items():
+                cls = self.find_class(base, block, needles, expected)
+                if cls:
+                    setattr(self, attr, cls)
+                    del remaining[attr]
+            if not remaining:
+                break
+        if self.manager_class:
+            return True
         raise LayoutError("Cette version du client ne présente pas la structure de chat reconnue.")
+
+    def find_class(self, base, block, needles, expected):
+        for needle in needles:
+            offset = block.find(needle)
+            while offset >= 0:
+                candidate = base + offset - 16
+                if (candidate % 8 == 0 and 16 <= offset <= len(block) - 112
+                        and POINTER.unpack_from(block, offset + 104)[0] == candidate):
+                    fields = self.field_names(candidate)
+                    if all(fields.get(name) == value for name, value in expected.items()):
+                        return candidate
+                offset = block.find(needle, offset + 8)
+        return 0
 
     def manager(self):
         if not self.manager_class:
@@ -247,6 +267,65 @@ class GameMemory:
     def node_is_active(self, transform):
         game_object = self.pointer(transform + 0x30)
         return self.number(game_object + 0x56, 1) == 1
+
+    def node_name(self, transform):
+        game_object = self.pointer(transform + 0x30)
+        return self.read(self.pointer(game_object + 0x60), 64).partition(b"\0")[0]
+
+    def profile_menu_nodes(self):
+        registry = self.pointer(self.pointer(self.graphics_registry + 0xB8))
+        if self.kind(registry) != "GraphicRegistry":
+            return None
+        graphics = self.pointer(registry + 0x10)
+        entries = self.pointer(graphics + 0x18)
+        count = self.number(graphics + 0x20)
+        if self.kind(entries) != "Entry[]" or not 0 < count <= min(256, self.number(entries + 0x18)):
+            return None
+        for index in range(count):
+            canvas = self.pointer(entries + 0x28 + index * 24)
+            if self.kind(canvas) != "Canvas":
+                continue
+            root = self.transform_of(canvas)
+            if self.node_name(root) != b"ContextAvatar_Canvas":
+                continue
+            for layer in self.children(root):
+                for node in self.children(layer):
+                    menu = self.component(node, "NewContextAvatarWindow")
+                    if not menu:
+                        continue
+                    # The game's layout controller positions this specific Profile button.
+                    button = self.transform_of(self.pointer(menu + 0x48))
+                    if self.node_name(button) != b"QuadButton Profile":
+                        continue
+                    main = next((child for child in self.children(node) if self.node_name(child) == b"Main"), 0)
+                    title = next((child for child in self.children(main) if self.node_name(child) == b"Title"), 0)
+                    for child in self.children(title):
+                        if label := self.component(child, "TextMeshProUGUI"):
+                            return node, child, label, button
+        return None
+
+    def profile_menu(self, frame):
+        if not frame:
+            return None
+        nodes = self.profile_nodes
+        if not nodes or self.node_name(nodes[3]) != b"QuadButton Profile":
+            nodes = self.profile_nodes = self.profile_menu_nodes()
+        if not nodes:
+            raise RuntimeError("Cette version du jeu ne présente pas le menu Profil reconnu.")
+        menu, title, label, button = nodes
+        cache = {}
+        rect = self.screen_rect(button, frame, cache)
+        if not rect or not rect.contains(rect.center) or not frame.contains(rect.center):
+            return None
+        name = self.string(self.pointer(label + 0xD8), limit=128)
+        if not name or not self.screen_rect(title, frame, cache):
+            return None
+        native_button = self.component(button, "Button")
+        if not native_button or self.number(native_button + 0xD0, 1) != 1:
+            return None
+        if self.node_is_active(menu) and self.number(native_button + 0xE0, 1) == 1:
+            return name.strip(), rect
+        return None
 
     def screen_rect(self, transform, frame, cache):
         def layout(node, depth=0):
@@ -342,10 +421,7 @@ class GameMemory:
 
     def messages_in(self, parent, frame=None, cache=None):
         messages = []
-        for node in dict.fromkeys(self.children(parent)):
-            msg = self.component(node, "Message")
-            if not msg:
-                continue
+        for node, msg in self.message_nodes(parent):
             raw = self.read(msg + 0x28, 0xD0)
             if len(raw) != 0xD0:
                 continue
@@ -368,8 +444,79 @@ class GameMemory:
             messages.append(Message(key, author, text, timestamp.strip(), rect, sender, kind))
         return tuple(messages)
 
-    def conversations(self, frame):
-        active = self.conversation(frame, allow_local=True)
+    def message_nodes(self, parent):
+        for node in dict.fromkeys(self.children(parent)):
+            if msg := self.component(node, "Message"):
+                yield node, msg
+
+    def profile_message_point(self, chat, wanted, frame):
+        if not chat.viewport or not frame:
+            return None
+        content = self.pointer(self.manager() + 0x100)
+        pane = self.pointer(self.pointer(content + 0x100) + 0x10)
+        cache = {}
+        for parent in self.children(pane):
+            tab = self.component(parent, "ChatTabParent")
+            if not tab or self.pointer(tab + 0x18) != chat.key[2] or not self.node_is_active(parent):
+                continue
+            for _, msg in reversed(tuple(self.message_nodes(parent))):
+                sender = self.string(self.pointer(msg + 0xE0), limit=256)
+                if sender != wanted.sender or self.string(self.pointer(msg + 0x28)) != wanted.author:
+                    continue
+                label = self.pointer(msg + 0x18)
+                if self.kind(label) != "TextMeshProUGUI":
+                    continue
+                transform = self.transform_of(label)
+                rect = self.screen_rect(transform, frame, cache)
+                if not rect or rect.bottom <= chat.viewport.y or rect.y >= chat.viewport.bottom:
+                    continue
+                point = self.nickname_point(label, transform, rect, wanted.author)
+                if point and chat.viewport.contains(point) and frame.contains(point):
+                    return point
+        return None
+
+    def nickname_point(self, label, transform, rect, author):
+        text = self.string(self.pointer(label + 0xD8))
+        prefix = CHAT_NICKNAME_START.match(text or "")
+        if not prefix or not text.startswith(author, prefix.end()):
+            return None
+        start = len(prefix[0].encode("utf-16-le")) // 2
+        end = start + len(author.encode("utf-16-le")) // 2
+        info = self.pointer(label + 0x368)
+        if self.kind(info) != "TMP_TextInfo":
+            return None
+        chars = self.pointer(info + 0x38)
+        count = self.number(info + 0x18)
+        if self.kind(chars) != "TMP_CharacterInfo[]" or not 0 < count <= self.number(chars + 0x18):
+            return None
+        cls = self.pointer(self.pointer(chars) + 0x40)
+        size = self.number(cls + 0xF8) - 16
+        if size != 376:
+            return None
+        layout = self.read(transform + 0xB8, 16)
+        raw = self.read(chars + 0x20, min(count, 64) * size)
+        if len(layout) != 16 or len(raw) != min(count, 64) * size:
+            return None
+        left, bottom, width, height = struct.unpack("<4f", layout)
+        if not all(math.isfinite(value) for value in (left, bottom, width, height)) or min(width, height) <= 0:
+            return None
+        for offset in range(0, len(raw), size):
+            source_index = struct.unpack_from("<i", raw, offset + 4)[0]
+            if not start <= source_index < end:
+                continue
+            # TMP_CharacterInfo top-left and bottom-right in the label's local space.
+            x1, y1 = struct.unpack_from("<2f", raw, offset + 0xF0)
+            x2, y2 = struct.unpack_from("<2f", raw, offset + 0x114)
+            if not (left <= x1 < x2 <= left + width and bottom <= y2 < y1 <= bottom + height):
+                continue
+            return (
+                round(rect.x + ((x1 + x2) / 2 - left) * rect.size[0] / width),
+                round(rect.bottom - ((y1 + y2) / 2 - bottom) * rect.size[1] / height),
+            )
+        return None
+
+    def conversations(self, frame, *, include_messages=True):
+        active = self.conversation(frame, include_messages=include_messages, allow_local=True)
         manager = self.manager()
         local_button = self.pointer(manager + 0x38)
         tabs = self.pointer(manager + 0x1A8)
@@ -390,7 +537,7 @@ class GameMemory:
                 continue
             if button and button == local_button:
                 key = self.pid, LOCAL_CHANNEL, button
-                messages = self.messages_in(self.transform_of(tab))
+                messages = self.messages_in(self.transform_of(tab)) if include_messages else ()
                 conversations[key] = Conversation(key, "Local", 0, None, None, messages)
                 continue
             pm = self.component(self.transform_of(button), "PMPanel")
@@ -399,7 +546,7 @@ class GameMemory:
             if recipient := self.private_recipient(pm):
                 partner, name, _ = recipient
                 key = self.pid, partner, button
-                messages = self.messages_in(self.transform_of(tab))
+                messages = self.messages_in(self.transform_of(tab)) if include_messages else ()
                 conversations[key] = Conversation(key, name, 0, None, None, messages)
         # The private-user list also holds tabs that have never had a message.
         content = self.pointer(manager + 0x100)
@@ -418,7 +565,7 @@ class GameMemory:
         return active, tuple(sorted(conversations.values(), key=lambda chat: not chat.local))
 
     def chat_tab_rect(self, key, frame):
-        _, tabs = self.conversations(None)
+        _, tabs = self.conversations(None, include_messages=False)
         if not any(tab.key == key for tab in tabs):
             return None
         manager = self.manager()
