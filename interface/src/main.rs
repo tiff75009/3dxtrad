@@ -22,7 +22,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowRect, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow,
+        GetForegroundWindow, GetWindowRect, IsIconic, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow,
         ShowWindow,
     },
 };
@@ -428,6 +428,7 @@ struct Panel {
     focus_entry: bool,
     busy: bool,
     hidden: bool,
+    saved_window: Option<String>,
 }
 
 fn button(
@@ -560,6 +561,7 @@ impl Panel {
             focus_entry: true,
             busy: false,
             hidden: false,
+            saved_window: cc.storage.and_then(|storage| storage.get_string("window")),
         };
         if demo {
             panel.emojis = [
@@ -1569,6 +1571,16 @@ impl eframe::App for Panel {
 
     fn auto_save_interval(&self) -> Duration {
         Duration::from_secs(2)
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        // eframe writes the current native bounds before calling this hook.
+        // A minimized Windows viewport can report the taskbar position.
+        if unsafe { IsIconic(self.hwnd) } != 0 {
+            storage.set_string("window", self.saved_window.clone().unwrap_or_default());
+        } else {
+            self.saved_window = storage.get_string("window");
+        }
     }
 
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
