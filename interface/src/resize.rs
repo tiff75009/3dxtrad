@@ -1,18 +1,51 @@
 use eframe::egui::*;
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::Gdi::{
-        CombineRgn, CreateRectRgnIndirect, DeleteObject, RGN_OR, ScreenToClient, SetWindowRgn,
+    Graphics::{
+        Dwm::{
+            DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+            DWMWCP_DONOTROUND, DwmSetWindowAttribute,
+        },
+        Gdi::{
+            CombineRgn, CreateRectRgnIndirect, DeleteObject, RGN_OR, ScreenToClient, SetWindowRgn,
+        },
     },
     UI::{
         HiDpi::GetDpiForWindow,
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-        WindowsAndMessaging::{GetClientRect, HTBOTTOMLEFT, WM_NCDESTROY, WM_NCHITTEST},
+        WindowsAndMessaging::{
+            GetClientRect, HTBOTTOMLEFT, WM_ERASEBKGND, WM_NCACTIVATE, WM_NCDESTROY, WM_NCHITTEST,
+        },
     },
 };
 
 const GRIP_SIZE: f32 = 19.0;
 const SUBCLASS_ID: usize = 1;
+
+pub(super) fn configure_window(hwnd: HWND) {
+    if hwnd.is_null() {
+        return;
+    }
+    let border = DWMWA_COLOR_NONE;
+    let corners = DWMWCP_DONOTROUND;
+    unsafe {
+        // The transparent panel draws its own border and corners. Windows 10
+        // does not support these DWM attributes and leaves the window unchanged.
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR as u32,
+            (&raw const border).cast(),
+            size_of::<u32>() as u32,
+        );
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&raw const corners).cast(),
+            size_of::<i32>() as u32,
+        );
+        SetWindowSubclass(hwnd, Some(hit_test), SUBCLASS_ID, 0);
+    }
+}
 
 fn pixel_rect(rect: Rect, origin: Pos2, scale: f32) -> [i32; 4] {
     [
@@ -89,6 +122,10 @@ unsafe extern "system" fn hit_test(
 ) -> LRESULT {
     unsafe {
         match message {
+            // egui paints every pixel, including the transparent background.
+            WM_ERASEBKGND => return 1,
+            // Preserve winit's focus tracking while suppressing frame repaint.
+            WM_NCACTIVATE => return DefSubclassProc(hwnd, message, wparam, -1),
             WM_NCHITTEST => {
                 let mut point = POINT {
                     x: lparam as i16 as i32,

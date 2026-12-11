@@ -516,6 +516,7 @@ impl Panel {
             Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,
             _ => std::ptr::null_mut(),
         };
+        resize::configure_window(hwnd);
         let mut visuals = Visuals::dark();
         visuals.override_text_color = Some(INK);
         visuals.widgets.inactive.bg_fill = SURFACE;
