@@ -5,6 +5,11 @@ from moteur import compact
 
 SPRITE = re.compile(r'<sprite name="[A-Za-z0-9_-]{1,120}">')
 ROLL = re.compile(r"rolls out\s+([0-9]+)\s+of\s+([0-9]+)[.!]?", re.IGNORECASE)
+ROLL_COMMAND = re.compile(r"/roll(?:x|[0-9]+)?", re.IGNORECASE | re.ASCII)
+
+
+def is_roll_command(text):
+    return ROLL_COMMAND.fullmatch(text) is not None
 
 
 def translated_roll(text):
@@ -33,7 +38,7 @@ def outgoing(text, translate):
     if emote:
         text = text[4:]
     elif text.startswith("/"):
-        raise ValueError("Seule la commande /me est prise en charge.")
+        raise ValueError("Commandes prises en charge : /me et /roll.")
     result = with_sprites(text, translate)
     if not result or result.startswith("/"):
         raise ValueError("La traduction est vide ou commence par une commande du jeu.")

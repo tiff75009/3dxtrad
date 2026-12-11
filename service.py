@@ -13,7 +13,7 @@ import windows as win
 from cache_traduction import TranslationCache
 from fournisseurs import OpenAIError, Settings, translate_openai
 from memoire_jeu import GameMemory
-from messages_jeu import outgoing, translated_roll, with_sprites
+from messages_jeu import is_roll_command, outgoing, translated_roll, with_sprites
 from mises_a_jour import Updater
 from moteur import Translator, compact
 from reponse import Reply
@@ -540,12 +540,19 @@ class Service:
         if not text:
             emit("failed", text="Écris un message ou ajoute un émoji.")
             return
-        target = self.tabs.get(command.get("key"))
-        if action == "send" and (not target or command.get("key") not in self.open_keys):
+        destination = command.get("key", key)
+        target = self.tabs.get(destination)
+        if action == "send" and (not target or destination not in self.open_keys):
             emit("failed", text="Cette discussion n’est plus ouverte dans le jeu.")
             return
         reply = Reply(self.source, self.hwnd, target.conversation) if action == "send" else None
-        self.job(lambda: ("reply", command.get("key", key),
+        if is_roll_command(text):
+            if reply:
+                self.prepare_send(destination, text, reply)
+            else:
+                emit("failed", text="Envoie la commande avec Entrée pour lancer les dés.")
+            return
+        self.job(lambda: ("reply", destination,
                           outgoing(text, lambda phrase: self.translate(phrase, "fr-en", settings, self.engine)),
                           reply, ""))
 
@@ -607,26 +614,29 @@ class Service:
         elif not text or (text.startswith("/") and not text.startswith("/me ")):
             emit("failed", text="La traduction est vide ou commence par une commande du jeu.")
         elif extra:
-            self.pending = key, text, extra, time.monotonic() + 5.0
-            emit("commit", key=key, text=text, hwnd=extra.hwnd)
+            self.prepare_send(key, text, extra)
         else:
             emit("translation", key=key, text=text, original="", language="EN")
+
+    def prepare_send(self, key, text, reply):
+        self.pending = key, text, reply, time.monotonic() + 5.0
+        emit("commit", key=key, text=text, hwnd=reply.hwnd)
 
     def commit(self, key):
         pending, self.pending = self.pending, None
         if not pending or pending[0] != key or time.monotonic() > pending[3]:
             emit("failed", text="L’envoi a expiré. Ton brouillon est conservé.")
             return
-        _, english, reply, _ = pending
+        _, text, reply, _ = pending
         try:
             time.sleep(0.13)
             reply.select()
             time.sleep(0.24)
             reply.focus()
             time.sleep(0.14)
-            reply.fill(english)
+            reply.fill(text)
             time.sleep(0.18)
-            reply.submit(english)
+            reply.submit(text)
         except RuntimeError as exc:
             emit("failed", text=str(exc), reopen=True)
             return

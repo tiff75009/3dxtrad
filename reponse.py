@@ -41,14 +41,14 @@ class Reply:
             raise RuntimeError("Le champ de chat se trouve hors de la fenêtre.")
         self.transport.click(self.hwnd, point)
 
-    def fill(self, english):
+    def fill(self, text):
         current = self.check()
         if self.source.input_text(current) != "" or not self.source.input_focused(current):
             raise RuntimeError("Le champ de chat n’a pas pris le focus, ou il contient déjà un brouillon.")
-        self.transport.type_text(self.hwnd, english)
+        self.transport.type_text(self.hwnd, text)
 
-    def submit(self, english):
+    def submit(self, text):
         current = self.check()
-        if not self.source.input_focused(current) or self.source.input_text(current) != english:
-            raise RuntimeError("Le texte saisi diffère de la traduction. Vérifie le champ dans le jeu.")
+        if not self.source.input_focused(current) or self.source.input_text(current) != text:
+            raise RuntimeError("Le texte dans 3DXChat a changé. Vérifie le champ dans le jeu.")
         self.transport.enter(self.hwnd)

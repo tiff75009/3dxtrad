@@ -4,6 +4,7 @@ Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une roo
 
 - Survole un message dans le jeu et clique sur **Traduire**, ou choisis un message directement dans le panneau.
 - Écris en français et clique sur **Envoyer** ou appuie sur **Entrée** pour envoyer en anglais. Le bouton **EN** affiche un aperçu, tout comme **Maj+Entrée**. Commence ton message par `/me ` pour l’envoyer comme une action dans le jeu.
+- Saisis `/roll`, `/rollx` ou une variante numérique comme `/roll100` et appuie sur **Entrée**. 3dxtrad transmet la commande au jeu telle quelle, sans traduction.
 - Le bouton **☺** ouvre les émojis de 3DXChat. Sélectionne-les dans la grille, puis clique sur un émoji ajouté au brouillon pour le retirer. Les extras s’affichent sous leur nom quand ils n’ont pas d’équivalent Unicode.
 - Fais défiler le fil pour relire la discussion. Il suit les nouveaux messages tant que tu es en bas. Le panneau reste visible à l’envoi.
 - **Local** affiche le chat de la room, même si un MP est ouvert dans le jeu. Tu peux y lire et traduire les messages, puis répondre dans la room depuis le champ de saisie.

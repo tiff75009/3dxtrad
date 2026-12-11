@@ -1106,7 +1106,10 @@ impl Panel {
 
     fn reply(&mut self, preview: bool) {
         let mut text = self.draft.trim().to_owned();
-        if let Some(emojis) = self.emoji_drafts.get(&self.chat) {
+        // A dice command must reach the game without emoji markup.
+        if !saisie::is_roll_command(&text)
+            && let Some(emojis) = self.emoji_drafts.get(&self.chat)
+        {
             for emoji in emojis {
                 if !text.is_empty() {
                     text.push(' ');

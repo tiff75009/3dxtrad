@@ -5,6 +5,16 @@ use super::{Panel, text_on};
 const ICON_SIZE: f32 = 34.0;
 pub(super) const HEIGHT: f32 = 47.0;
 
+pub(super) fn is_roll_command(text: &str) -> bool {
+    let text = text.trim();
+    let Some(prefix) = text.get(..5) else {
+        return false;
+    };
+    let suffix = &text[5..];
+    prefix.eq_ignore_ascii_case("/roll")
+        && (suffix.eq_ignore_ascii_case("x") || suffix.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 enum Icon {
     Smile,
     Send,
@@ -153,20 +163,26 @@ impl Panel {
                         .is_some_and(|emojis| !emojis.is_empty());
                     let ready = !self.busy && (!self.draft.trim().is_empty() || has_emojis);
                     let can_send = ready && !self.chat.is_empty() && !draft_mismatch;
+                    let roll = is_roll_command(&self.draft);
                     let preview = ui
                         .add_enabled(
-                            ready,
+                            ready && !roll,
                             Button::new(RichText::new("EN").size(11.0).strong().color(soft))
                                 .fill(surface.lerp_to_gamma(ink, 0.075))
                                 .corner_radius(8)
                                 .min_size(vec2(31.0, 27.0)),
                         )
+                        .on_disabled_hover_text("Les lancers sont envoyés directement au jeu")
                         .on_hover_text("Aperçu anglais · Maj+Entrée")
                         .clicked();
                     let send = icon_button(
                         ui,
                         Icon::Send,
-                        "Traduire et envoyer · Entrée",
+                        if roll {
+                            "Lancer les dés · Entrée"
+                        } else {
+                            "Traduire et envoyer · Entrée"
+                        },
                         can_send,
                         if can_send {
                             accent
@@ -179,7 +195,7 @@ impl Panel {
                     let enter = (edit.has_focus() || edit.lost_focus())
                         && ui.input(|input| input.key_pressed(Key::Enter));
                     let shift = ui.input(|input| input.modifiers.shift);
-                    if (preview || enter && shift) && ready {
+                    if (preview || enter && shift) && ready && !roll {
                         self.reply(true);
                     } else if (send || enter && !shift) && can_send {
                         self.reply(false);
