@@ -937,6 +937,8 @@ impl Panel {
                 live_blocked,
             } => {
                 self.update_unread(&tabs);
+                let new_private_chat = tabs.iter().any(|tab| tab.key == active && !tab.local)
+                    && !self.tabs.iter().any(|tab| tab.key == active);
                 let reopened = if active.is_empty() || active == self.last_game_tab {
                     false
                 } else {
@@ -947,7 +949,10 @@ impl Panel {
                     && !self.closed_tabs.contains(&self.chat);
                 self.active_chat = active;
                 self.tabs = tabs;
-                let key = if reopened && !self.busy {
+                let new_private_without_draft = new_private_chat
+                    && self.draft.trim().is_empty()
+                    && self.emoji_drafts.get(&self.chat).is_none_or(Vec::is_empty);
+                let key = if (reopened || new_private_without_draft) && !self.busy {
                     self.active_chat.clone()
                 } else if keep {
                     self.chat.clone()
@@ -2070,11 +2075,15 @@ impl eframe::App for Panel {
             let thread_bottom = footer_top - badge_height - 4.0;
             let thread_height = (thread_bottom - thread_top).max(0.0);
             if self.messages.is_empty() {
-                if self.local {
+                if !self.chat.is_empty() {
                     ui.label(
-                        RichText::new("En attente des messages de la room")
-                            .size(12.0)
-                            .color(panel_muted),
+                        RichText::new(if self.local {
+                            "En attente des messages de la room"
+                        } else {
+                            "Écris le premier message"
+                        })
+                        .size(12.0)
+                        .color(panel_muted),
                     );
                 }
             } else {

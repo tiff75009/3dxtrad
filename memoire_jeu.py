@@ -233,6 +233,17 @@ class GameMemory:
         game_object = self.pointer(native + 0x30)
         return self.pointer(self.pointer(game_object + 0x30) + 8)
 
+    def private_recipient(self, pm):
+        if self.kind(pm) != "PMPanel":
+            return None
+        partner = self.string(self.pointer(pm + 0xC8), limit=256)
+        button = self.pointer(pm + 0x18)
+        label = self.pointer(pm + 0x20)
+        name = self.string(self.pointer(label + 0xD8)) if self.kind(label) == "TextMeshProUGUI" else None
+        if partner and name and self.kind(button) == "Button":
+            return partner, name, button
+        return None
+
     def node_is_active(self, transform):
         game_object = self.pointer(transform + 0x30)
         return self.number(game_object + 0x56, 1) == 1
@@ -296,12 +307,10 @@ class GameMemory:
         elif mode == 4:
             exit_pm = self.pointer(manager + 0x68)
             pm = self.pointer(exit_pm + 0x40)
-            if self.kind(pm) != "PMPanel":
+            recipient = self.private_recipient(pm)
+            if not recipient:
                 return None
-            partner = self.string(self.pointer(pm + 0xC8), limit=256)
-            button = self.pointer(pm + 0x18)
-            label = self.pointer(pm + 0x20)
-            name = self.string(self.pointer(label + 0xD8)) if self.kind(label) == "TextMeshProUGUI" else None
+            partner, name, button = recipient
         else:
             return None
         pane = self.pointer(self.pointer(content + 0x100) + 0x10)
@@ -313,7 +322,8 @@ class GameMemory:
             if tab and self.pointer(tab + 0x18) == button and self.node_is_active(child):
                 parent = child
                 break
-        if not parent:
+        # A newly opened PM has an active recipient and input before it gets a message container.
+        if not parent and (mode != 4 or self.pointer(content + 0x150)):
             return None
         input_field = self.pointer(manager + 0x70)
         if self.kind(input_field) != "TMP_InputField" or input_field != self.pointer(content + 0x30):
@@ -321,10 +331,11 @@ class GameMemory:
         cache = {}
         viewport = self.screen_rect(self.pointer(pane + 0x90), frame, cache)
         input_rect = self.screen_rect(self.transform_of(input_field), frame, cache)
-        messages = self.messages_in(parent, frame, cache) if include_messages else ()
+        messages = self.messages_in(parent, frame, cache) if parent and include_messages else ()
         if (self.number(content + 0x80) != mode
-                or (mode == 4 and self.pointer(exit_pm + 0x40) != pm)
-                or self.pointer(parent + 0x90) != pane):
+                or (mode == 4 and (self.pointer(exit_pm + 0x40) != pm
+                                   or self.private_recipient(pm) != recipient))
+                or (parent and self.pointer(parent + 0x90) != pane)):
             return None
         return Conversation((self.pid, partner, button), name, input_field, input_rect,
                             viewport, messages)
@@ -385,13 +396,23 @@ class GameMemory:
             pm = self.component(self.transform_of(button), "PMPanel")
             if not pm or self.pointer(pm + 0x18) != button:
                 continue
-            partner = self.string(self.pointer(pm + 0xC8), limit=256)
-            label = self.pointer(pm + 0x20)
-            name = self.string(self.pointer(label + 0xD8)) if self.kind(label) == "TextMeshProUGUI" else None
-            if partner and name:
+            if recipient := self.private_recipient(pm):
+                partner, name, _ = recipient
                 key = self.pid, partner, button
                 messages = self.messages_in(self.transform_of(tab))
                 conversations[key] = Conversation(key, name, 0, None, None, messages)
+        # The private-user list also holds tabs that have never had a message.
+        content = self.pointer(manager + 0x100)
+        users = self.pointer(self.pointer(content + 0x38) + 0x10)
+        users_transform = self.pointer(self.pointer(users + 0x30) + 8)
+        for node in self.children(users_transform):
+            if not self.node_is_active(node):
+                continue
+            pm = self.component(node, "PMPanel")
+            if recipient := self.private_recipient(pm):
+                partner, name, button = recipient
+                key = self.pid, partner, button
+                conversations.setdefault(key, Conversation(key, name, 0, None, None, ()))
         if active:
             conversations[active.key] = active
         return active, tuple(sorted(conversations.values(), key=lambda chat: not chat.local))
