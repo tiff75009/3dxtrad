@@ -4,7 +4,7 @@ Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une roo
 
 - Survole un message dans le jeu et clique sur **Traduire**, ou choisis un message directement dans le panneau.
 - Écris en français et clique sur **Envoyer** ou appuie sur **Entrée** pour envoyer en anglais. Le bouton **EN** affiche un aperçu, tout comme **Maj+Entrée**. Commence ton message par `/me ` pour l’envoyer comme une action dans le jeu.
-- Après un aperçu, tu peux retoucher l’anglais et cliquer sur **Envoyer ce texte**. 3dxtrad envoie ce texte tel quel et évite un deuxième appel à OpenAI. Si le jeu ne confirme pas l’envoi, le brouillon reste disponible.
+- Après un aperçu, tu peux retoucher l’anglais et cliquer sur **Envoyer ce texte**. 3dxtrad envoie ce texte tel quel et évite un deuxième appel à OpenAI. La confirmation se fait en arrière-plan. Si elle expire, **Récupérer le texte** te permet de reprendre le brouillon une fois le champ libre.
 - Dans **Paramètres → Traduction → Ton de mes messages**, choisis **Abrégé**, **Naturel**, **Familier** ou **Soutenu**. Les trois premiers gardent le style chat en évitant les points finaux ajoutés. Le ton s’applique à l’aperçu et à l’envoi. Avec le moteur local, les différences de formulation reposent sur des règles simples.
 - Saisis `/roll`, `/rollx` ou une variante numérique comme `/roll100` et appuie sur **Entrée**. 3dxtrad transmet la commande au jeu telle quelle, sans traduction.
 - Le bouton **☺** ouvre les émojis de 3DXChat. Sélectionne-les dans la grille, puis clique sur un émoji ajouté au brouillon pour le retirer. Les extras s’affichent sous leur nom quand ils n’ont pas d’équivalent Unicode.

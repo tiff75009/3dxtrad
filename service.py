@@ -123,6 +123,7 @@ class SendReceipt:
     known: set
     deadline: float
     local_tab: Tab | None
+    dispatch: int = 0
 
     def matches(self, message, chat, own_id):
         if message.key in self.known or not message.sender:
@@ -172,7 +173,8 @@ class Service:
         self.connecting = False
         self.reconnect_after = 0.0
         self.pending = None
-        self.receipt = None
+        self.receipts = []
+        self.dispatch = 0
         self.sending = None
         self.overlay = None
         self.hover_origin = None
@@ -594,8 +596,8 @@ class Service:
         if action not in {"translate", "preview", "send", "send_preview"}:
             return
         sending = action in {"send", "send_preview"}
-        if sending and (self.receipt or self.sending):
-            emit("failed", text="Vérification de l’envoi précédent en cours.")
+        if sending and (self.pending or self.sending):
+            emit("failed", text="L’envoi précédent est encore en cours.")
             return
         if sending:
             self.read_chat()
@@ -726,7 +728,7 @@ class Service:
             emit("failed", text="L’envoi a expiré. Ton brouillon est conservé.")
             return
         _, text, reply, _ = pending
-        self.sending = SendAttempt(key, text, reply, 0, time.monotonic() + 0.13)
+        self.sending = SendAttempt(key, text, reply, 0, time.monotonic() + 0.03)
 
     def advance_send(self, now):
         attempt = self.sending
@@ -734,10 +736,19 @@ class Service:
             return
         key, text, reply = attempt.key, attempt.text, attempt.reply
         try:
-            delays = (0.24, 0.14, 0.18)
+            delays = (0.22, 0.12, 0.12)
+            if attempt.step == 0 and not reply.select():
+                # The target is already selected, so there is no tab switch to wait for.
+                attempt.step = 1
+            elif attempt.step == 0:
+                attempt.ready_at = time.monotonic() + delays[0]
+                attempt.step = 1
+                return
             if attempt.step < len(delays):
-                actions = (reply.select, reply.focus, lambda: reply.fill(text))
-                actions[attempt.step]()
+                if attempt.step == 1:
+                    reply.focus()
+                else:
+                    reply.fill(text)
                 attempt.ready_at = time.monotonic() + delays[attempt.step]
                 attempt.step += 1
                 return
@@ -752,26 +763,33 @@ class Service:
             self.sending = None
             emit("failed", text=str(exc), reopen=True)
             return
-        self.receipt = SendReceipt(key, reply.hwnd, text, known, time.monotonic() + 6.0,
-                                   tab if current.local else None)
+        self.dispatch += 1
+        self.receipts.append(SendReceipt(key, reply.hwnd, text, known, time.monotonic() + 6.0,
+                                         tab if current.local else None, self.dispatch))
         self.sending = None
-        emit("awaiting_send", key=key)
+        emit("awaiting_send", key=key, dispatch=self.dispatch)
 
     def confirm_reply(self, chats, now):
-        receipt = self.receipt
-        if receipt is None:
-            return
-        chat = chats.get(receipt.key)
-        channel_changed = (self.hwnd != receipt.hwnd or
-                           (receipt.local_tab is not None
-                            and self.tabs.get(receipt.key) is not receipt.local_tab))
-        if not channel_changed and chat and any(
-                receipt.matches(msg, chat, self.own_id) for msg in chat.messages):
-            self.receipt = None
-            emit("sent", key=receipt.key)
-        elif channel_changed or now >= receipt.deadline:
-            self.receipt = None
-            emit("send_uncertain", key=receipt.key)
+        remaining = []
+        for index, receipt in enumerate(self.receipts):
+            chat = chats.get(receipt.key)
+            channel_changed = (self.hwnd != receipt.hwnd or
+                               (receipt.local_tab is not None
+                                and self.tabs.get(receipt.key) is not receipt.local_tab))
+            confirmed = None
+            if not channel_changed and chat:
+                confirmed = next((msg for msg in chat.messages
+                                  if receipt.matches(msg, chat, self.own_id)), None)
+            if confirmed:
+                for later in self.receipts[index + 1:]:
+                    if later.key == receipt.key:
+                        later.known.add(confirmed.key)
+                emit("sent", key=receipt.key, dispatch=receipt.dispatch)
+            elif channel_changed or now >= receipt.deadline:
+                emit("send_uncertain", key=receipt.key, dispatch=receipt.dispatch)
+            else:
+                remaining.append(receipt)
+        self.receipts = remaining
 
     def run(self):
         emit("settings", saved=False, **self.settings.public())
@@ -814,8 +832,8 @@ class Service:
                     next_find = now + 1
                 if self.source and now >= next_chat:
                     self.read_chat()
-                    next_chat = now + (0.12 if self.receipt else 0.30)
-                elif not self.source and self.receipt:
+                    next_chat = now + (0.12 if self.receipts else 0.30)
+                elif not self.source and self.receipts:
                     self.confirm_reply({}, now)
                 if self.pending and now > self.pending[3]:
                     self.pending = None

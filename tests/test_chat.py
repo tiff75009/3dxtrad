@@ -27,7 +27,8 @@ class ChatTests(unittest.TestCase):
         self.service.live_blocked = ""
         self.service.last_view = None
         self.service.published_tabs = {}
-        self.service.receipt = None
+        self.service.receipts = []
+        self.service.dispatch = 0
         self.service.sending = None
         self.service.pending = None
         self.service.source = Mock()
@@ -79,7 +80,7 @@ class ChatTests(unittest.TestCase):
     def test_send_waits_for_a_new_confirmed_row_in_the_right_chat(self, emit):
         release = message(("new",), "Want to join me?")
         receipt = SendReceipt("recipient", 1, release.text, {("old",)}, 20, None)
-        self.service.receipt = receipt
+        self.service.receipts = [receipt]
         invalid = (
             message(("old",), release.text),
             message((123, 123), release.text),
@@ -88,17 +89,17 @@ class ChatTests(unittest.TestCase):
         )
         self.service.confirm_reply({"recipient": conversation(messages=invalid),
                                     "other": conversation("other", (release,))}, 19)
-        self.assertIs(self.service.receipt, receipt)
+        self.assertEqual(self.service.receipts, [receipt])
         emit.assert_not_called()
         self.service.confirm_reply({"recipient": conversation(messages=(release,))}, 19.5)
-        emit.assert_called_once_with("sent", key="recipient")
-        self.assertIsNone(self.service.receipt)
+        emit.assert_called_once_with("sent", key="recipient", dispatch=0)
+        self.assertEqual(self.service.receipts, [])
 
     @patch("service.emit")
     def test_expired_send_is_uncertain(self, emit):
-        self.service.receipt = SendReceipt("recipient", 1, "Hello", set(), 20, None)
+        self.service.receipts = [SendReceipt("recipient", 1, "Hello", set(), 20, None)]
         self.service.confirm_reply({}, 20)
-        emit.assert_called_once_with("send_uncertain", key="recipient")
+        emit.assert_called_once_with("send_uncertain", key="recipient", dispatch=0)
 
     def test_game_commands_can_confirm_from_own_local_echo(self):
         chat = conversation()
@@ -118,9 +119,29 @@ class ChatTests(unittest.TestCase):
         for _ in range(4):
             self.service.advance_send(self.service.sending.ready_at)
         reply.submit.assert_called_once_with("Hello")
-        self.assertIn(("existing",), self.service.receipt.known)
+        self.assertIn(("existing",), self.service.receipts[0].known)
         self.assertIsNone(self.service.sending)
-        emit.assert_called_with("awaiting_send", key="recipient")
+        emit.assert_called_with("awaiting_send", key="recipient", dispatch=1)
+
+    @patch("service.emit")
+    @patch("service.Reply")
+    def test_pending_confirmation_does_not_block_the_next_send(self, reply, emit):
+        reply.return_value.hwnd = 1
+        self.service.receipts = [SendReceipt("recipient", 1, "Hello", set(), 20, None, 1)]
+        self.service.process({"action": "send_preview", "key": "recipient",
+                              "source": "Salut", "text": "Hi"})
+        emit.assert_called_with("commit", key="recipient", hwnd=1, text="Hi")
+
+    @patch("service.emit")
+    def test_one_echo_cannot_confirm_two_identical_sends(self, emit):
+        first = SendReceipt("recipient", 1, "Hello", set(), 20, None, 1)
+        second = SendReceipt("recipient", 1, "Hello", set(), 21, None, 2)
+        self.service.receipts = [first, second]
+        chats = {"recipient": conversation(messages=(message(("new",)),))}
+        self.service.confirm_reply(chats, 19)
+        self.service.confirm_reply(chats, 19.5)
+        self.assertEqual(self.service.receipts, [second])
+        emit.assert_called_once_with("sent", key="recipient", dispatch=1)
 
 
 if __name__ == "__main__":

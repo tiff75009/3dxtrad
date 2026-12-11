@@ -24,12 +24,13 @@ class Reply:
         frame = self.frame()
         current = self.source.conversation(frame, include_messages=False, allow_local=self.local)
         if current and current.key == self.key:
-            return
+            return False
         rect = self.source.chat_tab_rect(self.key, frame)
         if not rect or not frame or not frame.contains(rect.center):
             raise RuntimeError("L’onglet du canal est introuvable dans 3DXChat.")
         point = rect.center if self.local else (rect.x + min(22, rect.size[0] // 2), rect.center[1])
         self.transport.click(self.hwnd, point)
+        return True
 
     def focus(self):
         current = self.check()

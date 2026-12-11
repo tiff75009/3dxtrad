@@ -309,12 +309,14 @@ enum Event {
     },
     AwaitingSend {
         key: String,
+        dispatch: u64,
     },
     SendUncertain {
         key: String,
+        dispatch: u64,
     },
     Sent {
-        key: String,
+        dispatch: u64,
     },
     Open,
     Hover {
@@ -403,6 +405,12 @@ struct ReplyPreview {
     english: String,
 }
 
+struct SentDraft {
+    french: String,
+    emojis: Vec<GameEmoji>,
+    preview: Option<ReplyPreview>,
+}
+
 #[derive(Clone, Copy)]
 struct RowLayout {
     width: f32,
@@ -474,7 +482,8 @@ struct Panel {
     previews: HashMap<String, ReplyPreview>,
     preview_request: Option<(String, String)>,
     send_request: Option<String>,
-    waiting_send: bool,
+    dispatched: HashMap<u64, (String, SentDraft)>,
+    uncertain: HashMap<String, Vec<SentDraft>>,
     drafts: HashMap<String, String>,
     emoji_drafts: HashMap<String, Vec<GameEmoji>>,
     emojis: Vec<GameEmoji>,
@@ -615,7 +624,8 @@ impl Panel {
             previews: HashMap::new(),
             preview_request: None,
             send_request: None,
-            waiting_send: false,
+            dispatched: HashMap::new(),
+            uncertain: HashMap::new(),
             drafts: HashMap::new(),
             emoji_drafts: HashMap::new(),
             emojis: Vec::new(),
@@ -1257,7 +1267,6 @@ impl Panel {
             }
             Event::Failed { text, reopen } => {
                 self.busy = false;
-                self.waiting_send = false;
                 self.preview_request = None;
                 self.send_request = None;
                 self.notice = text;
@@ -1265,37 +1274,31 @@ impl Panel {
                     self.open(ctx);
                 }
             }
-            Event::AwaitingSend { key } => {
-                self.waiting_send = self.send_request.as_ref() == Some(&key);
-            }
-            Event::SendUncertain { key } => {
-                self.busy = false;
-                self.waiting_send = false;
-                self.send_request = None;
-                if key == self.chat {
-                    self.notice =
-                        "Envoi non confirmé. Vérifie le chat du jeu avant de réessayer.".into();
-                }
-                if unsafe { GetForegroundWindow() } == self.game {
-                    self.open(ctx);
-                }
-            }
-            Event::Sent { key } => {
-                self.busy = false;
-                self.waiting_send = false;
-                self.send_request = None;
-                if key == self.chat {
-                    self.draft.clear();
+            Event::AwaitingSend { key, dispatch } => {
+                if self.send_request.as_ref() == Some(&key) && key == self.chat {
+                    let draft = SentDraft {
+                        french: std::mem::take(&mut self.draft),
+                        emojis: self.emoji_drafts.remove(&key).unwrap_or_default(),
+                        preview: self.previews.remove(&key),
+                    };
+                    self.dispatched.insert(dispatch, (key, draft));
                     self.draft_chat.clear();
+                    self.send_request = None;
+                    self.busy = false;
+                    self.notice.clear();
+                    if unsafe { GetForegroundWindow() } == self.game {
+                        self.open(ctx);
+                    }
                 }
-                self.drafts.remove(&key);
-                self.emoji_drafts.remove(&key);
-                self.previews.remove(&key);
-                self.card = None;
-                self.notice.clear();
-                if unsafe { GetForegroundWindow() } == self.game {
-                    self.open(ctx);
+            }
+            Event::SendUncertain { key, dispatch } => {
+                if let Some((channel, draft)) = self.dispatched.remove(&dispatch) {
+                    debug_assert_eq!(channel, key);
+                    self.uncertain.entry(channel).or_default().push(draft);
                 }
+            }
+            Event::Sent { dispatch } => {
+                self.dispatched.remove(&dispatch);
             }
             Event::Open => {
                 if !self.busy && !self.active_chat.is_empty() {
@@ -1315,7 +1318,9 @@ impl Panel {
             }
             Event::Offline => {
                 self.busy = false;
-                self.waiting_send = false;
+                for (_, (key, draft)) in self.dispatched.drain() {
+                    self.uncertain.entry(key).or_default().push(draft);
+                }
                 self.preview_request = None;
                 self.send_request = None;
                 self.notice = "Le moteur est arrêté. Relance le traducteur.".into();
@@ -2350,18 +2355,42 @@ impl eframe::App for Panel {
                     if self.busy {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            let status = if self.waiting_send {
-                                "Confirmation dans 3DXChat…"
-                            } else {
-                                "Préparation…"
-                            };
-                            ui.label(RichText::new(status).size(11.5).color(panel_muted));
+                            ui.label(RichText::new("Préparation…").size(11.5).color(panel_muted));
                         });
                     } else if !self.notice.is_empty() {
                         ui.add(
                             Label::new(RichText::new(&self.notice).size(11.5).color(panel_muted))
                                 .wrap(),
                         );
+                    }
+                    if let Some(uncertain) = self.uncertain.get_mut(&self.chat)
+                        && !uncertain.is_empty()
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Envoi non confirmé").size(11.5).color(AMBER));
+                            if ui
+                                .add_enabled(
+                                    !self.busy && source.is_empty(),
+                                    Button::new("Récupérer le texte"),
+                                )
+                                .on_hover_text(
+                                    "Vérifie le chat du jeu avant de renvoyer le message.",
+                                )
+                                .on_disabled_hover_text(
+                                    "Le texte reste disponible. Termine ton brouillon en cours.",
+                                )
+                                .clicked()
+                                && let Some(draft) = uncertain.pop()
+                            {
+                                self.draft = draft.french;
+                                self.draft_chat.clone_from(&self.chat);
+                                self.emoji_drafts.insert(self.chat.clone(), draft.emojis);
+                                if let Some(preview) = draft.preview {
+                                    self.previews.insert(self.chat.clone(), preview);
+                                }
+                                self.focus_entry = true;
+                            }
+                        });
                     }
                     if draft_mismatch && self.notice.is_empty() {
                         ui.label(
