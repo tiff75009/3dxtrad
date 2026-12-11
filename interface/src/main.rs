@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod molette;
 mod reglages;
 mod resize;
 mod saisie;
@@ -441,6 +442,7 @@ struct Panel {
     focus_entry: bool,
     busy: bool,
     hidden: bool,
+    wheel: molette::Wheel,
     saved_window: Option<String>,
 }
 
@@ -575,6 +577,7 @@ impl Panel {
             focus_entry: true,
             busy: false,
             hidden: false,
+            wheel: molette::Wheel::default(),
             saved_window: cc.storage.and_then(|storage| storage.get_string("window")),
         };
         if demo {
@@ -708,6 +711,7 @@ impl Panel {
 
     fn hide(&mut self) {
         self.hidden = true;
+        self.wheel.clear();
         unsafe {
             ShowWindow(self.hwnd, SW_MINIMIZE);
             if !self.game.is_null() {
@@ -1662,6 +1666,10 @@ impl eframe::App for Panel {
             return;
         }
         if self.settings_form.is_some() {
+            if !self.hidden {
+                self.wheel
+                    .set_target(self.hwnd, self.game, ui.max_rect(), ctx.pixels_per_point());
+            }
             resize::set_window_region(ui, self.hwnd, ui.max_rect(), None);
             self.settings_view(ui);
             resize::grip(ui, self.hwnd, ui.max_rect(), MUTED);
@@ -1686,6 +1694,10 @@ impl eframe::App for Panel {
         let composer_surface = panel_color.lerp_to_gamma(panel_ink, 0.085);
         let content_origin = start + vec2(if side == TabSide::Left { rail } else { 0.0 }, 0.0);
         let content_rect = Rect::from_min_size(content_origin, vec2(width, height));
+        if !self.hidden {
+            self.wheel
+                .set_target(self.hwnd, self.game, content_rect, ctx.pixels_per_point());
+        }
         let rail_rect = show_tabs.then(|| {
             let x = if side == TabSide::Left {
                 0.0
