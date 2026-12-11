@@ -110,16 +110,46 @@ enum UpdateAction {
     Install,
 }
 
-fn updates_card(ui: &mut Ui, state: &UpdateState) -> UpdateAction {
+fn updates_card(ui: &mut Ui, state: &UpdateState, error: &str) -> UpdateAction {
     let mut choice = UpdateAction::None;
     card(ui, |ui| {
         heading(ui, "Mises à jour de 3dxtrad");
         match state {
             UpdateState::Idle => hint(ui, "Recherche automatique au démarrage."),
             UpdateState::Checking => hint(ui, "Recherche d’une nouvelle version…"),
-            UpdateState::Downloading => {
-                hint(ui, "Téléchargement et vérification de l’installateur…")
+            UpdateState::Downloading {
+                received, total, ..
+            } => {
+                if *total == 0 {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        hint(ui, "Connexion au serveur de téléchargement…");
+                    });
+                } else {
+                    let fraction = *received as f32 / *total as f32;
+                    let mib = 1024.0 * 1024.0;
+                    let label = if received == total {
+                        "Vérification de l’installateur…".into()
+                    } else {
+                        format!(
+                            "{:.0} %   ·   {:.1} / {:.1} Mio",
+                            fraction * 100.0,
+                            *received as f32 / mib,
+                            *total as f32 / mib
+                        )
+                    };
+                    hint(ui, "Téléchargement de la mise à jour");
+                    ui.add_space(4.0);
+                    ui.add(
+                        ProgressBar::new(fraction)
+                            .desired_width(ui.available_width())
+                            .desired_height(19.0)
+                            .fill(ACCENT)
+                            .text(label),
+                    );
+                }
             }
+            UpdateState::Installing => hint(ui, "Installation et relance de 3dxtrad…"),
             UpdateState::Result(UpdateResult::Current) => hint(ui, "Ta version est à jour."),
             UpdateState::Result(UpdateResult::Available {
                 version,
@@ -136,8 +166,15 @@ fn updates_card(ui: &mut Ui, state: &UpdateState) -> UpdateAction {
             }
             UpdateState::Result(UpdateResult::Error { text }) => {
                 ui.add(Label::new(RichText::new(text).size(12.0).color(PINK)).wrap());
+                ui.hyperlink_to(
+                    "Voir la dernière publication GitHub ↗",
+                    "https://github.com/tiff75009/3dxtrad/releases/latest",
+                );
             }
             UpdateState::Result(UpdateResult::Ready { .. }) => {}
+        }
+        if !error.is_empty() {
+            ui.add(Label::new(RichText::new(error).size(12.0).color(PINK)).wrap());
         }
         ui.add_space(5.0);
         if ui
@@ -336,7 +373,7 @@ impl Panel {
                             }
                             Page::Appearance => appearance_card(ui, &mut form.appearance),
                             Page::Updates => {
-                                update_action = updates_card(ui, &self.updates);
+                                update_action = updates_card(ui, &self.updates, &self.update_error);
                             }
                             Page::Translation => {
                                 card(ui, |ui| {

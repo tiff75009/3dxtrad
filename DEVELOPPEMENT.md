@@ -53,4 +53,4 @@ Pousse le correctif sur `main` du dépôt `tiff75009/3dxtrad`. Le workflow Windo
 
 Le numéro de correctif publié augmente à partir de la version de base de Cargo et du numéro d’exécution du workflow. Pour une évolution majeure ou mineure, change la version de base dans `interface/Cargo.toml`, puis mets à jour `Cargo.lock` avec `cargo check --manifest-path interface/Cargo.toml`.
 
-L’appli installée vérifie les versions au démarrage puis toutes les heures. **Installer et relancer** télécharge l’EXE officiel, vérifie son SHA-256 publié par GitHub et relance 3dxtrad après installation. Les préférences et le cache restent dans le profil Windows. Une installation manuelle de la version 0.2.3 ou ultérieure active ce mécanisme pour les anciennes versions.
+L’appli installée vérifie les versions au démarrage puis toutes les heures, en lisant le fichier `3dxtrad-update.json` joint à la dernière publication. **Installer et relancer** télécharge l’EXE officiel, affiche la progression et vérifie le SHA-256 avant de passer à la fenêtre d’installation. 3dxtrad se relance à la fin. Les préférences et le cache restent dans le profil Windows.

@@ -248,6 +248,10 @@ enum Event {
         #[serde(flatten)]
         result: UpdateResult,
     },
+    UpdateProgress {
+        received: u64,
+        total: u64,
+    },
     Notice {
         text: String,
     },
@@ -352,7 +356,7 @@ struct Card {
     language: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum UpdateResult {
     Current,
@@ -374,13 +378,21 @@ enum UpdateState {
     #[default]
     Idle,
     Checking,
-    Downloading,
+    Downloading {
+        release: UpdateResult,
+        received: u64,
+        total: u64,
+    },
+    Installing,
     Result(UpdateResult),
 }
 
 impl UpdateState {
     fn pending(&self) -> bool {
-        matches!(self, Self::Checking | Self::Downloading)
+        matches!(
+            self,
+            Self::Checking | Self::Downloading { .. } | Self::Installing
+        )
     }
 
     fn available(&self) -> bool {
@@ -421,6 +433,7 @@ struct Panel {
     settings_error: String,
     updates: UpdateState,
     last_update_check: Option<std::time::Instant>,
+    update_error: String,
     live: bool,
     notice: String,
     draft: String,
@@ -554,6 +567,7 @@ impl Panel {
             settings_error: String::new(),
             updates: UpdateState::default(),
             last_update_check: None,
+            update_error: String::new(),
             live: false,
             notice: "Rejoins une room dans 3DXChat.".into(),
             draft: String::new(),
@@ -753,6 +767,7 @@ impl Panel {
             return;
         }
         self.last_update_check = Some(std::time::Instant::now());
+        self.update_error.clear();
         self.update_request(
             json!({"action": "check_update", "version": VERSION}),
             UpdateState::Checking,
@@ -760,16 +775,30 @@ impl Panel {
     }
 
     fn download_update(&mut self) {
-        if let UpdateState::Result(UpdateResult::Available {
-            version,
-            can_install: true,
-            ..
-        }) = &self.updates
+        if let UpdateState::Result(
+            release @ UpdateResult::Available {
+                version,
+                can_install: true,
+                ..
+            },
+        ) = &self.updates
         {
-            self.update_request(
-                json!({"action": "download_update", "version": VERSION, "expected": version}),
-                UpdateState::Downloading,
-            );
+            let command =
+                json!({"action": "download_update", "version": VERSION, "expected": version});
+            self.update_error.clear();
+            if self
+                .bridge
+                .as_mut()
+                .is_some_and(|bridge| bridge.send(command).is_ok())
+            {
+                self.updates = UpdateState::Downloading {
+                    release: release.clone(),
+                    received: 0,
+                    total: 0,
+                };
+            } else {
+                self.update_error = "Le moteur de 3dxtrad est indisponible.".into();
+            }
         }
     }
 
@@ -791,7 +820,6 @@ impl Panel {
         let exe = std::env::current_exe()?;
         let root = exe.parent().expect("application directory");
         Command::new(installer)
-            .arg("/S")
             .arg(format!("/UPDATEPID={}", std::process::id()))
             // NSIS requires this as the final argument with no surrounding quotes.
             .raw_arg(format!("/D={}", root.display()))
@@ -938,20 +966,34 @@ impl Panel {
                 self.settings_error = text;
             }
             Event::UpdateChecked { result } => {
-                self.updates = match result {
-                    UpdateResult::Ready { path } if matches!(self.updates, UpdateState::Downloading) => {
-                        match Self::launch_update(&path) {
-                            Ok(()) => {
-                                ctx.send_viewport_cmd(ViewportCommand::Close);
-                                UpdateState::Downloading
-                            }
-                            Err(_) => UpdateState::Result(UpdateResult::Error {
-                                text: "Impossible de lancer l’installateur. Vérifie de nouveau les mises à jour.".into(),
-                            }),
+                self.updates = match (std::mem::take(&mut self.updates), result) {
+                    (UpdateState::Downloading { release, .. }, UpdateResult::Ready { path }) => {
+                        if Self::launch_update(&path).is_ok() {
+                            ctx.send_viewport_cmd(ViewportCommand::Close);
+                            UpdateState::Installing
+                        } else {
+                            cleanup_update(path);
+                            self.update_error = "Impossible de lancer l’installateur. Tu peux réessayer ou télécharger le fichier sur GitHub.".into();
+                            UpdateState::Result(release)
                         }
                     }
-                    result => UpdateState::Result(result),
+                    (UpdateState::Downloading { release, .. }, UpdateResult::Error { text }) => {
+                        self.update_error = text;
+                        UpdateState::Result(release)
+                    }
+                    (_, result) => UpdateState::Result(result),
                 };
+            }
+            Event::UpdateProgress { received, total } => {
+                if let UpdateState::Downloading {
+                    received: bytes,
+                    total: size,
+                    ..
+                } = &mut self.updates
+                {
+                    *bytes = received;
+                    *size = total;
+                }
             }
             Event::Notice { text } => self.notice = text,
             Event::Translation {
@@ -2041,11 +2083,12 @@ fn cleanup_update(path: PathBuf) {
     let Some(name) = directory.file_name().and_then(|name| name.to_str()) else {
         return;
     };
+    let temp = std::env::temp_dir();
     if path
         .file_name()
         .is_none_or(|name| name != "3dxtrad-setup-x64.exe")
         || !name.starts_with("3dxtrad-update-")
-        || directory.parent() != Some(std::env::temp_dir().as_path())
+        || directory.parent() != Some(temp.as_path())
     {
         return;
     }

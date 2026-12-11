@@ -64,14 +64,23 @@ jobs:
             exit 0
           }
           $tag = "v$env:THREEDXTRAD_VERSION"
+          $setup = Get-Item -LiteralPath 'dist/3dxtrad-setup-x64.exe'
+          $digest = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $manifest = @{
+            tag = $tag
+            file = $setup.Name
+            size = $setup.Length
+            digest = "sha256:$digest"
+          } | ConvertTo-Json -Compress
+          Set-Content -LiteralPath 'dist/3dxtrad-update.json' -Value $manifest -Encoding utf8NoBOM
           $existing = gh api "repos/$env:GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == `"$tag`") | .draft"
           if ($existing -ceq 'false') {
             Write-Host "$tag est déjà publiée."
             exit 0
           }
           if ($existing -ceq 'true') {
-            gh release upload $tag dist/3dxtrad-setup-x64.exe --clobber
+            gh release upload $tag dist/3dxtrad-setup-x64.exe dist/3dxtrad-update.json --clobber
             gh release edit $tag --draft=false --latest
           } else {
-            gh release create $tag dist/3dxtrad-setup-x64.exe --target $env:GITHUB_SHA --latest --generate-notes --title "3dxtrad $env:THREEDXTRAD_VERSION"
+            gh release create $tag dist/3dxtrad-setup-x64.exe dist/3dxtrad-update.json --target $env:GITHUB_SHA --latest --generate-notes --title "3dxtrad $env:THREEDXTRAD_VERSION"
           }

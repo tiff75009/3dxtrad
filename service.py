@@ -14,7 +14,7 @@ from cache_traduction import TranslationCache
 from fournisseurs import OpenAIError, Settings, translate_openai
 from memoire_jeu import GameMemory
 from messages_jeu import outgoing, translated_roll, with_sprites
-from mises_a_jour import check_update, download_update
+from mises_a_jour import Updater
 from moteur import Translator, compact
 from reponse import Reply
 
@@ -118,6 +118,7 @@ class Service:
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.live_worker = ThreadPoolExecutor(max_workers=1)
         self.update_worker = ThreadPoolExecutor(max_workers=1)
+        self.updater = Updater()
         self.cancelled = threading.Event()
         self.engine = Translator()
         self.live_engine = Translator()
@@ -418,12 +419,15 @@ class Service:
             if not isinstance(version, str):
                 return
             if action == "check_update":
-                future = self.update_worker.submit(check_update, version)
+                future = self.update_worker.submit(self.updater.check, version)
             else:
                 expected = command.get("expected")
                 if not isinstance(expected, str):
                     return
-                future = self.update_worker.submit(download_update, version, expected)
+                def progress(received, total):
+                    self.events.put(("update_progress", (received, total)))
+
+                future = self.update_worker.submit(self.updater.download, version, expected, progress)
             future.add_done_callback(lambda future: self.events.put(("update_done", future)))
             return
         if action == "watch_closed_tabs":
@@ -645,6 +649,9 @@ class Service:
                         self.finish_job(data.result())
                     elif event == "update_done":
                         emit("update_checked", **data.result())
+                    elif event == "update_progress":
+                        received, total = data
+                        emit("update_progress", received=received, total=total)
                     elif event == "hotkey" and win.foreground() == self.hwnd:
                         emit("open")
                     elif event == "hotkeys":

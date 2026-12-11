@@ -31,9 +31,12 @@ VIAddVersionKey /LANG=1036 "LegalCopyright" "RommIA"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Lire le mode d'emploi"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipUpdatePage
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipUpdatePage
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipUpdatePage
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -61,6 +64,18 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+Function SkipUpdatePage
+  ${If} $UpdatePid != ""
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function .onInstSuccess
+  ${If} $UpdatePid != ""
+    Exec '"$INSTDIR\3dxtrad.exe" --cleanup-update "$EXEPATH"'
+  ${EndIf}
+FunctionEnd
+
 Section "Traducteur"
   SetShellVarContext current
   SetOutPath "$INSTDIR"
@@ -78,9 +93,6 @@ Section "Traducteur"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
-  ${If} $UpdatePid != ""
-    Exec '"$INSTDIR\3dxtrad.exe" --cleanup-update "$EXEPATH"'
-  ${EndIf}
   Return
   install_failed:
     SetErrorLevel 1
