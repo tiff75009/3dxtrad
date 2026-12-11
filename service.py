@@ -540,7 +540,7 @@ class Service:
         if not text:
             emit("failed", text="Écris un message ou ajoute un émoji.")
             return
-        destination = command.get("key", key)
+        destination = command.get("key") if action == "send" else command.get("key", key)
         target = self.tabs.get(destination)
         if action == "send" and (not target or destination not in self.open_keys):
             emit("failed", text="Cette discussion n’est plus ouverte dans le jeu.")
