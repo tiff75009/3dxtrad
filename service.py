@@ -1,0 +1,681 @@
+"""Moteur du traducteur. Les échanges avec le panneau passent par des tuyaux locaux."""
+
+import json
+import queue
+import sqlite3
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+
+import windows as win
+from cache_traduction import TranslationCache
+from fournisseurs import OpenAIError, Settings, translate_openai
+from memoire_jeu import GameMemory
+from messages_jeu import outgoing, with_sprites
+from mises_a_jour import check_update, download_update
+from moteur import Translator, compact
+from reponse import Reply
+
+
+def emit(event, **payload):
+    print(json.dumps({"event": event, **payload}, ensure_ascii=True), flush=True)
+
+
+def identifier(key):
+    return "-".join(str(part) for part in key)
+
+
+def conversation_id(chat):
+    # Unity can rebuild a tab and change its button address during a receive.
+    # Keep the player's ID for the panel and the full game key for Reply.
+    return chat.key[1]
+
+
+def incoming(message, chat, own_id):
+    if chat.local:
+        return bool(message.author.strip()) and (not own_id or message.sender != own_id)
+    if message.sender:
+        return message.sender == conversation_id(chat)
+    return bool(chat.name) and message.author.strip().casefold() == chat.name.strip().casefold()
+
+
+def merge_history(history, snapshot):
+    """Keep confirmed history and replace provisional rows with the latest readings."""
+    if not snapshot:
+        return history
+    # A local echo can coexist with the server copy. Two confirmed IDs still
+    # represent separate messages even if the body and timestamp are identical.
+    permanent = {
+        (msg.sender, msg.author, msg.time, msg.text)
+        for msg in snapshot if not msg.provisional
+    }
+    if permanent:
+        snapshot = tuple(
+            msg for msg in snapshot
+            if not msg.provisional or (msg.sender, msg.author, msg.time, msg.text) not in permanent
+        )
+    snapshot_keys = {msg.key for msg in snapshot}
+    if any(msg.provisional and msg.key not in snapshot_keys for msg in history):
+        history = [msg for msg in history if not msg.provisional or msg.key in snapshot_keys]
+    known = {msg.key: msg for msg in history}
+    added = set()
+    before = {}
+    updated = {}
+    pending = []
+    for msg in snapshot:
+        if msg.key in known:
+            previous = known[msg.key]
+            if (msg.text, msg.author, msg.time, msg.sender) != (previous.text, previous.author, previous.time, previous.sender):
+                updated[msg.key] = msg
+            if pending:
+                before.setdefault(msg.key, []).extend(pending)
+                pending = []
+        elif msg.key not in added:
+            pending.append(msg)
+            added.add(msg.key)
+    if not before and not pending and not updated:
+        return history
+    result = []
+    for msg in history:
+        result.extend(before.get(msg.key, ()))
+        result.append(updated.get(msg.key, msg))
+    result.extend(pending)
+    return result
+
+
+def commands(events):
+    for line in sys.stdin:
+        try:
+            data = json.loads(line)
+            if isinstance(data, dict):
+                events.put(("command", data))
+        except ValueError:
+            continue
+    events.put(("quit", None))
+
+
+@dataclass
+class Tab:
+    conversation: object
+    last_seen: float = 0.0
+    history: list = field(default_factory=list)
+    seen: set = field(default_factory=set)
+    token: int = 0
+    retry_after: float = 0.0
+    failures: dict = field(default_factory=dict)
+    live_error: str = ""
+    requested: set = field(default_factory=set)
+    in_flight: set = field(default_factory=set)
+    translated: dict = field(default_factory=dict)
+
+
+class Service:
+    def __init__(self):
+        self.events = queue.Queue()
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.live_worker = ThreadPoolExecutor(max_workers=1)
+        self.update_worker = ThreadPoolExecutor(max_workers=1)
+        self.cancelled = threading.Event()
+        self.engine = Translator()
+        self.live_engine = Translator()
+        self.settings = Settings.load()
+        self.cache = TranslationCache()
+        self.cache_problem = False
+        self.source = None
+        self.hwnd = None
+        self.snapshot = None
+        self.last_view = None
+        self.connecting = False
+        self.reconnect_after = 0.0
+        self.pending = None
+        self.overlay = None
+        self.hover_origin = None
+        self.hover_since = 0.0
+        self.hotkey_thread = None
+        self.live_running = False
+        self.live_blocked = ""
+        self.last_live_tab = None
+        self.tabs = {}
+        self.live_tabs = {}
+        self.open_keys = set()
+        self.closed_tabs = set()
+        self.reopen_mouse_down = False
+        self.active_tab_rect = None
+        self.own_id = ""
+        self.emojis_sent = False
+
+    def job(self, callback, *args):
+        future = self.worker.submit(callback, *args)
+        future.add_done_callback(lambda future: self.events.put(("done", future)))
+
+    def connect(self, hwnd):
+        source = GameMemory(hwnd)
+        try:
+            if source.locate(self.cancelled):
+                return ("connected", source)
+        except BaseException:
+            source.close()
+            raise
+        source.close()
+        return ("connected", None)
+
+    def find_game(self):
+        if self.connecting or self.pending:
+            return
+        hwnd = win.game_window()
+        if hwnd is None and self.hwnd and win.is_window(self.hwnd):
+            hwnd = self.hwnd
+        changed = self.hwnd != hwnd
+        if changed:
+            if self.source:
+                self.source.close()
+                self.source = None
+            self.hwnd = hwnd
+            self.snapshot = None
+            self.emojis_sent = False
+            self.tabs.clear()
+            self.open_keys.clear()
+            self.reopen_mouse_down = False
+            self.active_tab_rect = None
+            self.own_id = ""
+            self.reconnect_after = 0.0
+            self.publish()
+        if hwnd and self.source is None and time.monotonic() >= self.reconnect_after:
+            self.connecting = True
+            emit("notice", text="Connexion à 3DXChat…")
+            self.job(self.connect, hwnd)
+        elif changed and not hwnd:
+            emit("notice", text="Ouvre 3DXChat et rejoins une room.")
+
+    def read_chat(self):
+        frame = win.client(self.hwnd) if self.source else None
+        self.snapshot, snapshots = self.source.conversations(frame) if self.source else (None, ())
+        self.refresh_active_tab_rect(frame)
+        if self.source and not self.emojis_sent and (emojis := self.source.emojis()):
+            self.emojis_sent = True
+            emit("emojis", entries=emojis)
+        # A rebuilt PM can momentarily have two panels. Only use one snapshot
+        # per recipient per poll, preferring the panel verified as visible.
+        chats = {conversation_id(chat): chat for chat in snapshots}
+        if self.snapshot:
+            chats[conversation_id(self.snapshot)] = self.snapshot
+        if not self.own_id:
+            authors = {msg.sender for chat in chats.values() if not chat.local for msg in chat.messages
+                       if msg.sender and msg.sender != chat.key[1] and msg.author
+                       and msg.author.strip().casefold() != chat.name.strip().casefold()}
+            if len(authors) == 1:
+                self.own_id = authors.pop()
+        now = time.monotonic()
+        self.open_keys = set()
+        for key, chat in chats.items():
+            self.open_keys.add(key)
+            tab = self.tabs.get(key) or self.live_tabs.get(key)
+            is_live = key in self.live_tabs
+            # The game can reuse the Local panel for a new room. A complete
+            # replacement of its message list starts a new conversation.
+            replaced = (
+                chat.local and tab and tab.history and chat.messages
+                and not {msg.key for msg in tab.history}.intersection(msg.key for msg in chat.messages)
+            )
+            if tab is None or replaced:
+                tab = Tab(chat)
+                if is_live:
+                    self.live_tabs[key] = tab
+            self.tabs[key] = tab
+            tab.last_seen = now
+            tab.conversation = chat
+            old_history = tab.history
+            tab.history = merge_history(tab.history, chat.messages)
+            if tab.history is old_history:
+                continue
+            known = {msg.key: msg.text for msg in old_history}
+            current_keys = {msg.key for msg in tab.history}
+            for removed in known.keys() - current_keys:
+                tab.translated.pop(removed, None)
+                tab.failures.pop(removed, None)
+                tab.requested.discard(removed)
+                tab.seen.discard(removed)
+            new = [msg for msg in tab.history if known.get(msg.key) != msg.text]
+            for msg in new:
+                tab.translated.pop(msg.key, None)
+                tab.failures.pop(msg.key, None)
+                tab.seen.discard(msg.key)
+            try:
+                cached = self.cache.load(chat.key[1], new)
+                tab.translated.update(cached)
+                tab.seen.update(cached)
+            except (OSError, sqlite3.Error):
+                self.cache_warning()
+        # A partial read during a UI rebuild should not switch the selected MP.
+        self.tabs = {key: tab for key, tab in self.tabs.items() if now - tab.last_seen < 1.5}
+        self.publish()
+        self.update_live()
+
+    def translate_backlog(self):
+        return self.settings.provider == "openai" and self.settings.cloud_backlog
+
+    def update_live(self):
+        if self.live_running or self.live_blocked:
+            return
+        now = time.monotonic()
+        keys = list(self.tabs)
+        if self.last_live_tab in keys:
+            start = keys.index(self.last_live_tab) + 1
+            keys = keys[start:] + keys[:start]
+        batch_size = 1 if self.settings.provider == "openai" else 4
+        for key in keys:
+            tab = self.tabs[key]
+            if now < tab.retry_after:
+                continue
+            unseen = []
+            if key in self.live_tabs and key in self.open_keys:
+                unread = [msg for msg in tab.history
+                          if incoming(msg, tab.conversation, self.own_id) and msg.key not in tab.seen]
+                unseen = unread[-batch_size:]
+            if not unseen:
+                unseen = [msg for msg in tab.history if msg.key in tab.requested][-batch_size:]
+            if not unseen:
+                continue
+            self.live_running = True
+            self.last_live_tab = key
+            tab.in_flight = {msg.key for msg in unseen}
+            future = self.live_worker.submit(self.translate_live, key, tab, tab.token, unseen, self.settings)
+            future.add_done_callback(lambda future: self.events.put(("done", future)))
+            self.publish()
+            break
+
+    def translate(self, text, direction, settings, engine):
+        if settings.provider == "openai":
+            return translate_openai(settings, text, direction)
+        return engine.translate(text, direction)
+
+    def cache_warning(self):
+        if not self.cache_problem:
+            self.cache_problem = True
+            emit("notice", text="Cache sur disque indisponible. Les traductions restent en mémoire.")
+
+    def remember(self, tab, translations):
+        if translations:
+            known = {msg.text: text for msg, text in translations}
+            keys = {msg.key for msg, _ in translations}
+            for msg in tab.history:
+                if msg.text in known and (msg.key in keys or incoming(msg, tab.conversation, self.own_id)):
+                    tab.translated[msg.key] = known[msg.text]
+                    tab.seen.add(msg.key)
+                    tab.requested.discard(msg.key)
+                    tab.failures.pop(msg.key, None)
+            try:
+                self.cache.save(tab.conversation.key[1], translations)
+            except (OSError, sqlite3.Error):
+                self.cache_warning()
+
+    def translate_live(self, key, tab, token, messages, settings):
+        outcomes = []
+        translations = {}
+        for msg in messages:
+            try:
+                if msg.text not in translations:
+                    translations[msg.text] = with_sprites(
+                        msg.text, lambda phrase: self.translate(phrase, "en-fr", settings, self.live_engine))
+                outcomes.append((msg, translations[msg.text], None))
+            except (RuntimeError, ValueError, OSError) as exc:
+                outcomes.append((msg, "", exc))
+        return "live", key, tab, token, outcomes
+
+    def publish(self):
+        active = conversation_id(self.snapshot) if self.snapshot else ""
+        view = (active, self.hwnd, self.live_blocked, self.own_id, tuple(
+            (key, tab.conversation.name, key in self.live_tabs, tab.live_error,
+             frozenset(tab.requested | tab.in_flight),
+             tuple((msg.key, msg.author, msg.time, msg.sender, msg.text, tab.translated.get(msg.key))
+                   for msg in tab.history))
+            for key, tab in self.tabs.items()
+        ))
+        if view == self.last_view:
+            return
+        self.last_view = view
+        emit("chats", active=active, hwnd=self.hwnd or 0, live_blocked=self.live_blocked, tabs=[
+            {"key": key, "name": tab.conversation.name, "local": tab.conversation.local,
+             "live": key in self.live_tabs, "live_error": tab.live_error,
+             "translating": sorted(identifier(msg_key) for msg_key in tab.requested | tab.in_flight),
+             "messages": [{"id": identifier(msg.key), "author": msg.author, "text": msg.text,
+                           "translation": tab.translated.get(msg.key),
+                           "time": msg.time, "incoming": incoming(msg, tab.conversation, self.own_id)}
+                          for msg in tab.history]}
+            for key, tab in self.tabs.items()
+        ])
+
+    def hide_hover(self):
+        if self.overlay:
+            self.overlay = None
+            emit("hover_off")
+        self.hover_origin = None
+
+    def poll_hover(self):
+        if not self.snapshot or not self.snapshot.viewport or win.foreground() != self.hwnd:
+            self.hide_hover()
+            return
+        point = win.pointer()
+        if self.overlay:
+            key, msg, bridge = self.overlay
+            if key == self.snapshot.key and bridge.contains(point) and any(
+                    row.key == msg for row in self.snapshot.messages):
+                return
+            self.hide_hover()
+        viewport = self.snapshot.viewport
+        if not viewport.contains(point) or win.at(point) != self.hwnd:
+            self.hover_origin = None
+            return
+        origin = self.hover_origin
+        now = time.monotonic()
+        if origin is None or max(abs(a - b) for a, b in zip(origin, point)) > 3:
+            self.hover_origin, self.hover_since = point, now
+            return
+        if now - self.hover_since < 0.32:
+            return
+        for msg in reversed(self.snapshot.messages):
+            if msg.rectangle and msg.rectangle.contains(point):
+                x, y = point
+                left = min(x + 10, viewport.right - 91)
+                bridge = win.Rect(min(x - 4, left), y - 15, max(x + 6, left + 91), y + 15)
+                self.overlay = self.snapshot.key, msg.key, bridge
+                emit("hover", x=left, y=y - 15, id=identifier(msg.key), key=conversation_id(self.snapshot))
+                return
+
+    def refresh_active_tab_rect(self, frame):
+        snapshot = self.snapshot
+        if self.source and frame and snapshot and conversation_id(snapshot) in self.closed_tabs:
+            self.active_tab_rect = self.source.screen_rect(self.source.transform_of(snapshot.key[2]), frame, {})
+        else:
+            self.active_tab_rect = None
+
+    def poll_game_tab(self):
+        snapshot = self.snapshot
+        if not (snapshot and self.active_tab_rect and win.foreground() == self.hwnd):
+            self.reopen_mouse_down = False
+            return
+        state = win.key_state(0x01)
+        down = state < 0
+        clicked = (down or bool(state & 1)) and not self.reopen_mouse_down
+        self.reopen_mouse_down = down
+        if not clicked:
+            return
+        frame = win.client(self.hwnd)
+        point = win.pointer()
+        if not frame or not frame.contains(point) or win.at(point) != self.hwnd:
+            return
+        if self.active_tab_rect.contains(point):
+            emit("game_tab", key=conversation_id(snapshot))
+
+    def process(self, command):
+        action = command.get("action")
+        if action in {"check_update", "download_update"}:
+            version = command.get("version")
+            if not isinstance(version, str):
+                return
+            if action == "check_update":
+                future = self.update_worker.submit(check_update, version)
+            else:
+                expected = command.get("expected")
+                if not isinstance(expected, str):
+                    return
+                future = self.update_worker.submit(download_update, version, expected)
+            future.add_done_callback(lambda future: self.events.put(("update_done", future)))
+            return
+        if action == "watch_closed_tabs":
+            keys = command.get("keys")
+            if isinstance(keys, list):
+                self.closed_tabs = {key for key in keys if isinstance(key, str)}
+                self.refresh_active_tab_rect(win.client(self.hwnd) if self.source else None)
+                if not self.closed_tabs:
+                    self.reopen_mouse_down = False
+            return
+        if action == "settings":
+            try:
+                settings = self.settings.update(command)
+            except (RuntimeError, ValueError, OSError) as exc:
+                emit("settings_error", text=str(exc))
+                return
+            previous = self.settings
+            self.settings = settings
+            if (settings.provider, settings.model, settings.protected_key, settings.cloud_backlog) != (
+                    previous.provider, previous.model, previous.protected_key, previous.cloud_backlog):
+                self.live_blocked = ""
+                for tab in (self.live_tabs | self.tabs).values():
+                    tab.token += 1
+                    tab.retry_after = 0
+                    tab.seen.difference_update(tab.failures)
+                    tab.failures.clear()
+                    tab.live_error = ""
+                    if self.translate_backlog() and not (previous.provider == "openai" and previous.cloud_backlog):
+                        tab.seen = set(tab.translated)
+            emit("settings", saved=True, **self.settings.public())
+            self.publish()
+            self.update_live()
+            return
+        if action == "translate_messages":
+            tab = self.tabs.get(command.get("key"))
+            ids = command.get("ids")
+            if not tab or not isinstance(ids, list):
+                return
+            selected = {value for value in ids if isinstance(value, str)}
+            for msg in tab.history:
+                if (identifier(msg.key) in selected and incoming(msg, tab.conversation, self.own_id)
+                        and msg.key not in tab.translated and msg.key not in tab.requested):
+                    tab.failures.pop(msg.key, None)
+                    tab.requested.add(msg.key)
+            self.publish()
+            self.update_live()
+            return
+        if action == "retry_live":
+            self.live_blocked = ""
+            tab = self.tabs.get(command.get("key"))
+            if tab:
+                tab.retry_after = 0
+                tab.seen.difference_update(tab.failures)
+                if command.get("key") not in self.live_tabs:
+                    tab.requested.update(tab.failures)
+                tab.failures.clear()
+                tab.live_error = ""
+            self.publish()
+            self.update_live()
+            return
+        if action == "live":
+            key = command.get("key")
+            tab = self.tabs.get(key) or self.live_tabs.get(key)
+            enabled = command.get("enabled") is True
+            if tab and (key in self.live_tabs) != enabled:
+                if enabled:
+                    self.live_tabs[key] = tab
+                    if not self.translate_backlog():
+                        tab.seen.update(msg.key for msg in tab.history)
+                    else:
+                        tab.seen = set(tab.translated)
+                else:
+                    self.live_tabs.pop(key, None)
+                self.publish()
+                self.update_live()
+            return
+        if action == "commit":
+            self.commit(command.get("key"))
+            return
+        if action == "cancel":
+            self.pending = None
+            return
+        if action not in {"translate", "preview", "send"}:
+            return
+        self.read_chat()
+        snap = self.snapshot
+        key = conversation_id(snap) if snap else ""
+        settings = self.settings
+        if action == "translate":
+            key = command.get("key")
+            tab = self.tabs.get(key)
+            msg = next((msg for msg in tab.history if identifier(msg.key) == command.get("id")), None) if tab else None
+            if not msg:
+                emit("failed", text="Ce message n’est plus disponible.")
+                return
+            if cached := tab.translated.get(msg.key):
+                emit("translation", key=key, text=cached, original=msg.text, language="FR",
+                     id=identifier(msg.key))
+                return
+            self.job(lambda: (
+                "translation", key,
+                with_sprites(msg.text, lambda phrase: self.translate(phrase, "en-fr", settings, self.engine)),
+                msg.text, identifier(msg.key)))
+            return
+        text = compact(command.get("text", ""))
+        if not text:
+            emit("failed", text="Écris un message ou ajoute un émoji.")
+            return
+        target = self.tabs.get(command.get("key"))
+        if action == "send" and (not target or command.get("key") not in self.open_keys):
+            emit("failed", text="Cette discussion n’est plus ouverte dans le jeu.")
+            return
+        reply = Reply(self.source, self.hwnd, target.conversation) if action == "send" else None
+        self.job(lambda: ("reply", command.get("key", key),
+                          outgoing(text, lambda phrase: self.translate(phrase, "fr-en", settings, self.engine)),
+                          reply, ""))
+
+    def finish_job(self, result):
+        if result[0] == "connected":
+            self.connecting = False
+            self.source = result[1]
+            self.reconnect_after = time.monotonic() + 5.0
+            emit("notice", text="")
+            self.read_chat()
+            return
+        if result[0] == "live":
+            self.live_running = False
+            _, key, tab, token, outcomes = result
+            tab.in_flight.clear()
+            if (self.tabs.get(key) or self.live_tabs.get(key)) is tab and token == tab.token:
+                translations = []
+                current = {msg.key: msg.text for msg in tab.history}
+                for msg, translated, error in outcomes:
+                    if current.get(msg.key) != msg.text:
+                        continue
+                    if error is None:
+                        tab.seen.add(msg.key)
+                        tab.requested.discard(msg.key)
+                        tab.failures.pop(msg.key, None)
+                        if translated:
+                            translations.append((msg, translated))
+                        continue
+                    if isinstance(error, OpenAIError) and error.blocked:
+                        self.live_blocked = str(error)
+                        break
+                    attempts = tab.failures.get(msg.key, 0) + 1
+                    tab.failures[msg.key] = attempts
+                    if isinstance(error, OpenAIError) and error.retry_after is not None and attempts < 3:
+                        tab.retry_after = time.monotonic() + error.retry_after * attempts
+                        tab.live_error = "OpenAI indisponible. Nouvelle tentative en cours."
+                        continue
+                    tab.live_error = str(error)
+                    tab.seen.add(msg.key)
+                    tab.requested.discard(msg.key)
+                self.remember(tab, translations)
+                if not tab.failures:
+                    tab.live_error = ""
+            self.publish()
+            self.update_live()
+            return
+        kind, key, text, extra, message_id = result
+        if kind == "translation":
+            tab = self.tabs.get(key)
+            if tab and text:
+                msg = next((msg for msg in tab.history
+                            if identifier(msg.key) == message_id and msg.text == extra), None)
+                if msg:
+                    self.remember(tab, [(msg, text)])
+                    tab.seen.add(msg.key)
+                    tab.requested.discard(msg.key)
+                    self.publish()
+            emit("translation", key=key, text=text, original=extra, language="FR", id=message_id)
+        elif not text or (text.startswith("/") and not text.startswith("/me ")):
+            emit("failed", text="La traduction est vide ou commence par une commande du jeu.")
+        elif extra:
+            self.pending = key, text, extra, time.monotonic() + 5.0
+            emit("commit", key=key, text=text, hwnd=extra.hwnd)
+        else:
+            emit("translation", key=key, text=text, original="", language="EN")
+
+    def commit(self, key):
+        pending, self.pending = self.pending, None
+        if not pending or pending[0] != key or time.monotonic() > pending[3]:
+            emit("failed", text="L’envoi a expiré. Ton brouillon est conservé.")
+            return
+        _, english, reply, _ = pending
+        try:
+            time.sleep(0.13)
+            reply.select()
+            time.sleep(0.24)
+            reply.focus()
+            time.sleep(0.14)
+            reply.fill(english)
+            time.sleep(0.18)
+            reply.submit(english)
+        except RuntimeError as exc:
+            emit("failed", text=str(exc), reopen=True)
+            return
+        emit("sent")
+
+    def run(self):
+        emit("settings", saved=False, **self.settings.public())
+        threading.Thread(target=commands, args=(self.events,), daemon=True).start()
+        threading.Thread(target=win.hotkeys, args=(self.events, ((2, ord("R")),)), daemon=True).start()
+        next_find = next_chat = 0.0
+        try:
+            while not self.cancelled.is_set():
+                try:
+                    event, data = self.events.get(timeout=0.012 if self.active_tab_rect else 0.065)
+                    if event == "quit":
+                        break
+                    if event == "command":
+                        self.process(data)
+                    elif event == "done":
+                        self.finish_job(data.result())
+                    elif event == "update_done":
+                        emit("update_checked", **data.result())
+                    elif event == "hotkey" and win.foreground() == self.hwnd:
+                        emit("open")
+                    elif event == "hotkeys":
+                        self.hotkey_thread, registered = data
+                        if not registered:
+                            emit("notice", text="Ctrl+Alt+R est déjà pris.")
+                except queue.Empty:
+                    pass
+                except (RuntimeError, ValueError, OSError) as exc:
+                    if self.connecting:
+                        self.reconnect_after = time.monotonic() + 5.0
+                    self.connecting = False
+                    emit("failed", text=str(exc))
+                now = time.monotonic()
+                if now >= next_find:
+                    self.find_game()
+                    next_find = now + 1
+                if self.source and now >= next_chat:
+                    self.read_chat()
+                    next_chat = now + 0.30
+                if self.pending and now > self.pending[3]:
+                    self.pending = None
+                    emit("failed", text="L’envoi a expiré. Ton brouillon est conservé.")
+                self.poll_hover()
+                if self.closed_tabs:
+                    self.poll_game_tab()
+        finally:
+            self.cancelled.set()
+            if self.hotkey_thread:
+                win.post_message(self.hotkey_thread, 0x0012, 0, 0)
+            self.worker.shutdown(wait=False, cancel_futures=True)
+            self.live_worker.shutdown(wait=False, cancel_futures=True)
+            self.update_worker.shutdown(wait=False, cancel_futures=True)
+            if self.source:
+                self.source.close()
+
+
+if __name__ == "__main__":
+    win.enable_dpi()
+    Service().run()

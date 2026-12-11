@@ -1,0 +1,77 @@
+name: Publier 3dxtrad
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 3dxtrad-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+          architecture: x64
+          cache: pip
+      - name: Calculer le numéro de version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-Content -Raw interface/Cargo.toml) -notmatch '(?m)^version = "(\d+)\.(\d+)\.(\d+)"') {
+            throw 'Numéro de version Cargo introuvable.'
+          }
+          $patch = [int]$Matches[3] + [int]$env:GITHUB_RUN_NUMBER - 1
+          if ($patch -gt 65535) { throw 'Numéro de version Windows hors limites.' }
+          "THREEDXTRAD_VERSION=$($Matches[1]).$($Matches[2]).$patch" >> $env:GITHUB_ENV
+      - name: Préparer le moteur
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+          .\.venv\Scripts\python.exe -X utf8 installer_modeles.py
+          rustup default stable-x86_64-pc-windows-msvc
+      - name: Compiler et vérifier l’installation
+        shell: pwsh
+        run: |
+          .\compiler_distribution.ps1 -OutputPath '.\dist\3dxtrad-setup-x64.exe'
+          .\verifier_distribution.ps1 -InstallerPath '.\dist\3dxtrad-setup-x64.exe' -SkipWindowCheck
+      - name: Publier l’installateur sur GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $head = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha
+          if ($head -ne $env:GITHUB_SHA) {
+            Write-Host 'Un commit plus récent est sur main. Cette compilation ne sera pas publiée.'
+            exit 0
+          }
+          $tag = "v$env:THREEDXTRAD_VERSION"
+          $existing = gh api "repos/$env:GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == `"$tag`") | .draft"
+          if ($existing -ceq 'false') {
+            Write-Host "$tag est déjà publiée."
+            exit 0
+          }
+          if ($existing -ceq 'true') {
+            gh release upload $tag dist/3dxtrad-setup-x64.exe --clobber
+            gh release edit $tag --draft=false --latest
+          } else {
+            gh release create $tag dist/3dxtrad-setup-x64.exe --target $env:GITHUB_SHA --latest --generate-notes --title "3dxtrad $env:THREEDXTRAD_VERSION"
+          }

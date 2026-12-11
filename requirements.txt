@@ -1,0 +1,4 @@
+ctranslate2==4.9.2
+Pillow==13.0.0
+sentencepiece==0.2.3
+winocr==0.0.15

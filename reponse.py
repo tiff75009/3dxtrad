@@ -1,0 +1,54 @@
+import windows as win
+
+
+class Reply:
+    def __init__(self, source, hwnd, conversation, transport=win):
+        self.source = source
+        self.hwnd = hwnd
+        self.key = conversation.key
+        self.local = conversation.local
+        self.transport = transport
+
+    def frame(self):
+        if self.transport.foreground() != self.hwnd:
+            raise RuntimeError("3DXChat a perdu le premier plan.")
+        return self.transport.client(self.hwnd)
+
+    def check(self):
+        current = self.source.conversation(self.frame(), include_messages=False, allow_local=self.local)
+        if not current or current.key != self.key or not current.input_rect:
+            raise RuntimeError("Le canal actif a changé ou n’est plus visible.")
+        return current
+
+    def select(self):
+        frame = self.frame()
+        current = self.source.conversation(frame, include_messages=False, allow_local=self.local)
+        if current and current.key == self.key:
+            return
+        rect = self.source.chat_tab_rect(self.key, frame)
+        if not rect or not frame or not frame.contains(rect.center):
+            raise RuntimeError("L’onglet du canal est introuvable dans 3DXChat.")
+        point = rect.center if self.local else (rect.x + min(22, rect.size[0] // 2), rect.center[1])
+        self.transport.click(self.hwnd, point)
+
+    def focus(self):
+        current = self.check()
+        if self.source.input_text(current) != "":
+            raise RuntimeError("Le champ de 3DXChat doit être vide. Ton brouillon est conservé ici.")
+        point = (current.input_rect.x + 18, current.input_rect.y + min(12, current.input_rect.size[1] // 2))
+        frame = self.transport.client(self.hwnd)
+        if not frame or not frame.contains(point):
+            raise RuntimeError("Le champ de chat se trouve hors de la fenêtre.")
+        self.transport.click(self.hwnd, point)
+
+    def fill(self, english):
+        current = self.check()
+        if self.source.input_text(current) != "" or not self.source.input_focused(current):
+            raise RuntimeError("Le champ de chat n’a pas pris le focus, ou il contient déjà un brouillon.")
+        self.transport.type_text(self.hwnd, english)
+
+    def submit(self, english):
+        current = self.check()
+        if not self.source.input_focused(current) or self.source.input_text(current) != english:
+            raise RuntimeError("Le texte saisi diffère de la traduction. Vérifie le champ dans le jeu.")
+        self.transport.enter(self.hwnd)

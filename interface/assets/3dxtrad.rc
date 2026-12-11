@@ -1,0 +1,27 @@
+#include "3dxtrad-version.h"
+
+1 ICON "assets/3dxtrad.ico"
+
+1 VERSIONINFO
+FILEVERSION APP_VERSION
+PRODUCTVERSION APP_VERSION
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "RommIA"
+            VALUE "FileDescription", "3dxtrad"
+            VALUE "FileVersion", APP_VERSION_TEXT
+            VALUE "OriginalFilename", "3dxtrad.exe"
+            VALUE "ProductName", "3dxtrad"
+            VALUE "ProductVersion", APP_VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

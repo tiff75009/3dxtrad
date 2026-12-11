@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+modeles/
+calibrage.json
+calibrage.tmp
+.build/
+interface/target/
+dist/
+Traducteur 3DXChat.exe
