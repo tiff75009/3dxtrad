@@ -1982,8 +1982,48 @@ fn folder() -> PathBuf {
         .to_owned()
 }
 
+fn cleanup_update(path: PathBuf) {
+    let Some(directory) = path.parent() else {
+        return;
+    };
+    let Some(name) = directory.file_name().and_then(|name| name.to_str()) else {
+        return;
+    };
+    if path
+        .file_name()
+        .is_none_or(|name| name != "3dxtrad-setup-x64.exe")
+        || !name.starts_with("3dxtrad-update-")
+        || directory.parent() != Some(std::env::temp_dir().as_path())
+    {
+        return;
+    }
+    let directory = directory.to_owned();
+    thread::spawn(move || {
+        for _ in 0..15 {
+            match std::fs::remove_file(&path) {
+                Ok(()) => {
+                    let _ = std::fs::remove_dir(&directory);
+                    return;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+                Err(_) => thread::sleep(Duration::from_secs(1)),
+            }
+        }
+    });
+}
+
 fn main() -> eframe::Result {
-    let demo = std::env::args().any(|arg| arg == "--demo");
+    let mut args = std::env::args_os().skip(1);
+    let demo = match args.next() {
+        Some(flag) if flag == "--demo" => true,
+        Some(flag) if flag == "--cleanup-update" => {
+            if let Some(path) = args.next() {
+                cleanup_update(PathBuf::from(path));
+            }
+            false
+        }
+        _ => false,
+    };
     let folder = if demo { PathBuf::new() } else { folder() };
     let mut viewport = ViewportBuilder::default()
         .with_title(TITLE)

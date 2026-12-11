@@ -79,7 +79,7 @@ Section "Traducteur"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   ${If} $UpdatePid != ""
-    Exec '"$INSTDIR\3dxtrad.exe"'
+    Exec '"$INSTDIR\3dxtrad.exe" --cleanup-update "$EXEPATH"'
   ${EndIf}
   Return
   install_failed:
