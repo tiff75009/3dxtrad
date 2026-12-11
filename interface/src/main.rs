@@ -413,6 +413,7 @@ struct Panel {
     tabs: Vec<ChatTab>,
     closed_tabs: HashSet<String>,
     unread: HashMap<String, HashSet<String>>,
+    reading_history: HashSet<String>,
     jump_to_latest: bool,
     name: String,
     local: bool,
@@ -549,6 +550,7 @@ impl Panel {
             tabs: Vec::new(),
             closed_tabs: HashSet::new(),
             unread: HashMap::new(),
+            reading_history: HashSet::new(),
             jump_to_latest: false,
             name: String::new(),
             local: false,
@@ -723,7 +725,7 @@ impl Panel {
 
     fn select_chat(&mut self, key: String) {
         if self.chat != key {
-            self.jump_to_latest = self.unread.contains_key(&key);
+            self.jump_to_latest = false;
             self.emoji_open = false;
             if !self.chat.is_empty() {
                 self.drafts
@@ -1244,12 +1246,20 @@ impl Panel {
         let appearance = &self.settings.appearance;
         let waiting = self.unread.contains_key(&self.chat) && !self.hidden;
         let mut latest_visible = false;
-        ScrollArea::vertical()
+        let follow = !self.reading_history.contains(&self.chat);
+        let (pointer, scroll_down, dragging) = ui.input(|input| {
+            (
+                input.pointer.hover_pos(),
+                input.smooth_scroll_delta.y < 0.0,
+                input.pointer.primary_down() || input.pointer.primary_released(),
+            )
+        });
+        let output = ScrollArea::vertical()
             .id_salt(("conversation_thread", &self.chat))
             .max_height(height)
             .min_scrolled_height(0.0)
             .auto_shrink([false, false])
-            .stick_to_bottom(true)
+            .stick_to_bottom(follow || jump)
             .animated(!jump)
             .scroll_bar_visibility(scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
             .show(ui, |ui| {
@@ -1359,7 +1369,19 @@ impl Panel {
                         row.bottom() >= visible.top() && row.bottom() <= visible.bottom() + 2.0;
                 }
             });
-        if waiting && (jump || latest_visible) {
+        let at_bottom =
+            output.state.offset.y + output.inner_rect.height() + 1.0 >= output.content_size.y;
+        if jump
+            || (at_bottom
+                && (follow
+                    || (scroll_down || dragging)
+                        && pointer.is_some_and(|point| output.inner_rect.contains(point))))
+        {
+            self.reading_history.remove(&self.chat);
+        } else if !at_bottom {
+            self.reading_history.insert(self.chat.clone());
+        }
+        if waiting && (jump || latest_visible && !self.reading_history.contains(&self.chat)) {
             self.unread.remove(&self.chat);
             ui.request_repaint();
         }
@@ -1602,9 +1624,6 @@ impl Panel {
         if let Some(key) = closed {
             self.close_chat(key);
         } else if let Some(key) = selected {
-            if self.chat == key {
-                self.jump_to_latest = self.unread.contains_key(&key);
-            }
             self.select_chat(key);
         }
     }
