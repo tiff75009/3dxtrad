@@ -111,7 +111,8 @@ class ChatTests(unittest.TestCase):
                                       chat, "self"))
 
     @patch("service.emit")
-    def test_enter_starts_confirmation_instead_of_reporting_sent(self, emit):
+    @patch("service.win.key_state", return_value=0)
+    def test_enter_starts_confirmation_after_the_game_consumes_the_text(self, _key_state, emit):
         reply = Mock(hwnd=1, key=self.tab.conversation.key)
         reply.check.return_value = conversation(messages=(message(("existing",)),))
         self.service.prepare_send("recipient", "Hello", reply)
@@ -119,9 +120,29 @@ class ChatTests(unittest.TestCase):
         for _ in range(4):
             self.service.advance_send(self.service.sending.ready_at)
         reply.submit.assert_called_once_with("Hello")
+        emit.assert_called_once_with("commit", key="recipient", hwnd=1, text="Hello")
+        self.assertEqual(self.service.receipts, [])
+        self.service.advance_send(self.service.sending.ready_at)
         self.assertIn(("existing",), self.service.receipts[0].known)
         self.assertIsNone(self.service.sending)
         emit.assert_called_with("awaiting_send", key="recipient", dispatch=1)
+
+    @patch("service.emit")
+    @patch("service.win.key_state", return_value=0)
+    def test_enter_retries_once_only_while_the_game_field_still_contains_the_text(self, _keys, emit):
+        reply = Mock(hwnd=1, key=self.tab.conversation.key)
+        reply.check.return_value = conversation()
+        reply.consumed.return_value = False
+        self.service.prepare_send("recipient", "Hello", reply)
+        self.service.commit("recipient")
+        for _ in range(4):
+            self.service.advance_send(self.service.sending.ready_at)
+        self.service.advance_send(self.service.sending.receipt.deadline)
+        self.assertEqual(reply.submit.call_count, 2)
+        self.service.advance_send(self.service.sending.receipt.deadline)
+        self.assertEqual(reply.submit.call_count, 2)
+        self.assertEqual(self.service.receipts, [])
+        self.assertEqual(emit.call_args.args[0], "failed")
 
     @patch("service.emit")
     @patch("service.Reply")

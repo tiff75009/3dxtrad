@@ -150,6 +150,8 @@ class SendAttempt:
     reply: Reply
     step: int
     ready_at: float
+    receipt: SendReceipt | None = None
+    retried: bool = False
 
 
 class Service:
@@ -752,22 +754,46 @@ class Service:
                 attempt.ready_at = time.monotonic() + delays[attempt.step]
                 attempt.step += 1
                 return
+            if attempt.receipt is not None:
+                if reply.consumed(text):
+                    self.finish_send(attempt)
+                    return
+                if now >= attempt.receipt.deadline:
+                    if attempt.retried:
+                        raise RuntimeError("3DXChat n’a pas validé le texte. Le brouillon a été gardé.")
+                    # The exact text is still in the focused field. Retry once.
+                    reply.submit(text)
+                    attempt.retried = True
+                    attempt.receipt.deadline = now + 0.35
+                    attempt.ready_at = now + 0.02
+                    return
+                attempt.ready_at = now + 0.02
+                return
             tab = self.tabs.get(key)
             if tab is None or tab.conversation.key != reply.key:
                 raise RuntimeError("Le canal a changé. Ton brouillon est conservé.")
             current = reply.check(include_messages=True)
             known = {msg.key for msg in tab.history}
             known.update(msg.key for msg in current.messages)
+            if win.key_state(0x0D) < 0:
+                if now >= attempt.ready_at + 1.0:
+                    raise RuntimeError("Relâche Entrée pour laisser 3DXChat valider le message.")
+                return
             reply.submit(text)
+            attempt.ready_at = now + 0.02
+            self.dispatch += 1
+            attempt.receipt = SendReceipt(key, reply.hwnd, text, known, now + 0.24,
+                                          tab if current.local else None, self.dispatch)
         except (RuntimeError, ValueError, OSError) as exc:
             self.sending = None
             emit("failed", text=str(exc), reopen=True)
-            return
-        self.dispatch += 1
-        self.receipts.append(SendReceipt(key, reply.hwnd, text, known, time.monotonic() + 6.0,
-                                         tab if current.local else None, self.dispatch))
+
+    def finish_send(self, attempt):
+        receipt = attempt.receipt
+        receipt.deadline = time.monotonic() + 6.0
+        self.receipts.append(receipt)
         self.sending = None
-        emit("awaiting_send", key=key, dispatch=self.dispatch)
+        emit("awaiting_send", key=receipt.key, dispatch=receipt.dispatch)
 
     def confirm_reply(self, chats, now):
         remaining = []

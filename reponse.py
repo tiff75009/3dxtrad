@@ -53,3 +53,12 @@ class Reply:
         if not self.source.input_focused(current) or self.source.input_text(current) != text:
             raise RuntimeError("Le texte dans 3DXChat a changé. Vérifie le champ dans le jeu.")
         self.transport.enter(self.hwnd)
+
+    def consumed(self, text):
+        current = self.check()
+        value = self.source.input_text(current)
+        if value is None or value == text:
+            return False
+        if value:
+            raise RuntimeError("Le contenu du champ de 3DXChat a changé. Vérifie ton envoi.")
+        return True
