@@ -18,6 +18,7 @@ from messages_jeu import (is_roll_command, outgoing, preserve_reply_punctuation,
 from mises_a_jour import Updater
 from moteur import Translator, compact
 from reponse import Reply
+from windows import ChatPointer
 
 
 def emit(event, **payload):
@@ -118,6 +119,8 @@ class Tab:
     sent_source: dict = field(default_factory=dict)
     revision: int = 0
     last_snapshot: tuple = ()
+    available: bool = True
+    checked_live: tuple | None = None
 
 
 @dataclass
@@ -163,6 +166,11 @@ class SendAttempt:
     retried: bool = False
     quote_deadline: float | None = None
     source_text: str = ""
+    focus_deadline: float | None = None
+    click_fallback: bool = False
+    fill_deadline: float | None = None
+    key_deadline: float | None = None
+    switch_deadline: float | None = None
 
 
 @dataclass
@@ -171,6 +179,8 @@ class ProfileRequest:
     name: str
     message: Message | None
     deadline: float
+    pointer: ChatPointer
+    panel: int = 0
     step: str = "locate"
 
 
@@ -195,6 +205,7 @@ class Service:
         self.connecting = False
         self.reconnect_after = 0.0
         self.pending = None
+        self.translating_reply = None
         self.receipts = []
         self.dispatch = 0
         self.sending = None
@@ -265,7 +276,11 @@ class Service:
             emit("emojis", entries=emojis)
         # A rebuilt PM can momentarily have two panels. Only use one snapshot
         # per recipient per poll, preferring the panel verified as visible.
-        chats = {conversation_id(chat): chat for chat in snapshots}
+        chats = {}
+        for chat in snapshots:
+            key = conversation_id(chat)
+            if key not in chats or len(chat.messages) > len(chats[key].messages):
+                chats[key] = chat
         if self.snapshot:
             chats[conversation_id(self.snapshot)] = self.snapshot
         if not self.own_id:
@@ -288,16 +303,22 @@ class Service:
             # The game can reuse the Local panel for a new room. A complete
             # replacement of its message list starts a new conversation.
             snapshot = tuple((msg.key, *msg.content) for msg in chat.messages)
+            available = not chat.local or self.source.local_available(chat)
             replaced = (chat.local and tab and tab.last_snapshot and snapshot
                         and tab.last_snapshot != snapshot
-                        and not {row[0] for row in tab.last_snapshot}.intersection(row[0] for row in snapshot))
-            if tab is None or replaced:
+                        and not {row[0] for row in tab.last_snapshot}.intersection(row[0] for row in snapshot)
+                        and not any(old.provisional and old.content == new.content
+                                    for old in tab.history[-12:] for new in chat.messages if not new.provisional))
+            if tab is None or replaced or (chat.local and tab.available != available):
                 tab = Tab(chat)
                 if is_live:
                     self.live_tabs[key] = tab
             self.tabs[key] = tab
+            tab.available = available
             tab.last_seen = now
             tab.conversation = chat
+            if not available:
+                continue
             if snapshot == tab.last_snapshot:
                 continue
             tab.last_snapshot = snapshot
@@ -334,7 +355,11 @@ class Service:
                 tab.failures.pop(msg.key, None)
                 tab.seen.discard(msg.key)
             try:
-                cached = self.cache.load(self.translation_namespace(key), [msg for msg in new if msg.kind != "roll"])
+                cached = {}
+                if self.settings.partner_for(key) != self.settings.language:
+                    cached = self.cache.load(self.translation_namespace(key), [
+                        msg for msg in new if msg.kind != "roll" and incoming(msg, chat, self.own_id)
+                    ])
                 tab.translated.update(cached)
                 tab.seen.update(cached)
                 stable_messages = [msg for msg in new if msg.kind != "roll" and not msg.provisional
@@ -393,17 +418,24 @@ class Service:
             tab = self.tabs[key]
             direction = self.incoming_direction(key)
             source, target = direction.split("-")
-            if source == target or now < tab.retry_after:
+            if not tab.available or source == target or now < tab.retry_after or key not in self.open_keys:
+                continue
+            live = key in self.live_tabs
+            if not live and not tab.requested:
+                continue
+            scan = (tab.revision, self.own_id)
+            if not tab.requested and tab.checked_live == scan:
                 continue
             unseen = []
-            if key in self.live_tabs and key in self.open_keys:
-                unread = [msg for msg in tab.history
-                          if msg.kind != "roll" and incoming(msg, tab.conversation, self.own_id)
-                          and msg.key not in tab.seen]
-                unseen = unread[-batch_size:]
+            for msg in reversed(tab.history):
+                if (msg.key in tab.requested or live and msg.key not in tab.seen) and (
+                        msg.kind != "roll" and incoming(msg, tab.conversation, self.own_id)):
+                    unseen.append(msg)
+                    if len(unseen) == batch_size:
+                        break
             if not unseen:
-                unseen = [msg for msg in tab.history if msg.kind != "roll" and msg.key in tab.requested][-batch_size:]
-            if not unseen:
+                if live:
+                    tab.checked_live = scan
                 continue
             self.live_running = True
             self.last_live_tab = key
@@ -446,7 +478,8 @@ class Service:
             known = {msg.text: text for msg, text in translations}
             keys = {msg.key for msg, _ in translations}
             for msg in tab.history:
-                if msg.text in known and (msg.key in keys or incoming(msg, tab.conversation, self.own_id)):
+                if msg.kind != "roll" and msg.text in known and (
+                        msg.key in keys or incoming(msg, tab.conversation, self.own_id)):
                     tab.translated[msg.key] = known[msg.text]
                     tab.seen.add(msg.key)
                     tab.requested.discard(msg.key)
@@ -480,7 +513,7 @@ class Service:
             translating = tab.requested | tab.in_flight
             partner = self.settings.partner_for(key)
             meta = (tab.conversation.name, tab.conversation.local, key in self.live_tabs,
-                    tab.live_error, translating, partner)
+                    tab.live_error, translating, partner, tab.available)
             previous = self.published_tabs.get(key)
             same_tab = previous is not None and previous[0] is tab
             if same_tab and previous[1:4] == (tab.revision, self.own_id, meta):
@@ -488,7 +521,8 @@ class Service:
             old_order, old_rows = previous[4:] if same_tab else ([], {})
             order, rows = old_order, old_rows
             update = dict(zip(("name", "local", "live", "live_error"), meta[:4]))
-            update.update(key=key, translating=sorted(map(identifier, translating)), partner_language=partner)
+            update.update(key=key, translating=sorted(map(identifier, translating)), partner_language=partner,
+                          available=tab.available)
             if not same_tab or previous[1:3] != (tab.revision, self.own_id):
                 order = []
                 rows = {}
@@ -506,10 +540,11 @@ class Service:
                                        or tab.translated.get(original.key)) or quoted_text
                     quotable = not msg.provisional and msg.kind != "roll" and bool(msg.author and msg.sender)
                     source_text = tab.sent_source.get(msg.key)
+                    received = not source_text and incoming(msg, tab.conversation, self.own_id)
                     translation = (translated_roll(msg.text, self.settings.language) if msg.kind == "roll"
-                                   else source_text or tab.translated.get(msg.key))
+                                   else tab.translated.get(msg.key) if received else source_text)
                     row = (msg.author, msg.time, msg.text, msg.kind, translation,
-                           not source_text and incoming(msg, tab.conversation, self.own_id), quote, quoted_text, quotable)
+                           received, quote, quoted_text, quotable)
                     rows[mid] = row
                     if old_rows.get(mid) != row:
                         author, stamp, text, kind, translation, received = row[:6]
@@ -563,7 +598,7 @@ class Service:
     def process(self, command):
         action = command.get("action")
         if action == "profile":
-            self.request_profile(command.get("key"), command.get("id"))
+            self.request_profile(command.get("key"), command.get("id"), command.get("panel", 0))
             return
         if action in {"check_update", "download_update"}:
             version = command.get("version")
@@ -605,6 +640,7 @@ class Service:
                 self.live_blocked = ""
                 for tab in (self.live_tabs | self.tabs).values():
                     tab.token += 1
+                    tab.checked_live = None
                     tab.retry_after = 0
                     tab.in_flight.clear()
                     tab.seen.difference_update(tab.failures)
@@ -653,6 +689,7 @@ class Service:
             self.live_blocked = ""
             tab = self.tabs.get(command.get("key"))
             if tab:
+                tab.checked_live = None
                 tab.retry_after = 0
                 tab.seen.difference_update(tab.failures)
                 if command.get("key") not in self.live_tabs:
@@ -669,6 +706,7 @@ class Service:
             if tab and (key in self.live_tabs) != enabled:
                 if enabled:
                     self.live_tabs[key] = tab
+                    tab.checked_live = None
                     if not self.translate_backlog():
                         tab.seen.update(msg.key for msg in tab.history)
                     else:
@@ -686,7 +724,7 @@ class Service:
             return
         if action != "send":
             return
-        if self.pending or self.sending or self.profile:
+        if self.pending or self.sending or self.profile or self.translating_reply:
             emit("failed", text="L’envoi précédent est encore en cours.")
             return
         source_text = command.get("text", "").strip()
@@ -699,6 +737,9 @@ class Service:
         target = self.tabs.get(destination)
         if not target or destination not in self.open_keys:
             emit("failed", text="Cette discussion n’est plus ouverte dans le jeu.")
+            return
+        if not target.available:
+            emit("failed", text="L’onglet Local n’est pas visible dans le jeu.")
             return
         reply = Reply(self.source, self.hwnd, target.conversation)
         quote_id = command.get("quote_id")
@@ -717,9 +758,18 @@ class Service:
         if settings.language == settings.partner_language:
             self.prepare_send(destination, outgoing(text, lambda phrase: phrase), reply, source_text)
             return
-        self.job(lambda: ("reply", destination,
-                          outgoing(text, lambda phrase: self.translate_reply(phrase, settings)),
-                          reply, source_text))
+        self.translating_reply = reply
+        reply.target_tab = target
+        reply.direction = self.incoming_direction(destination)
+
+        def translate_draft():
+            try:
+                translated = outgoing(text, lambda phrase: self.translate_reply(phrase, settings))
+            except (RuntimeError, ValueError, OSError) as exc:
+                return "reply_error", reply, str(exc)
+            return "reply", destination, translated, reply, source_text
+
+        self.job(translate_draft)
 
     def finish_job(self, result):
         if result[0] == "connected":
@@ -764,18 +814,38 @@ class Service:
             self.publish()
             self.update_live()
             return
+        if result[0] == "reply_error":
+            if self.translating_reply is result[1]:
+                self.translating_reply = None
+                emit("failed", text=result[2])
+            return
         _, key, text, reply, source_text = result
+        if self.translating_reply is not reply:
+            return
+        self.translating_reply = None
+        self.read_chat()
+        if not self.valid_target(key, reply) or reply.key != self.tabs[key].conversation.key:
+            emit("failed", text="Le canal a changé. Ton brouillon est conservé.")
+            return
         if not text or (text.startswith("/") and not text.startswith("/me ")):
             emit("failed", text="La traduction est vide ou commence par une commande du jeu.")
         else:
             self.prepare_send(key, text, reply, source_text)
 
     def prepare_send(self, key, text, reply, source_text=""):
+        reply.target_tab = self.tabs.get(key)
+        reply.direction = self.incoming_direction(key)
         self.pending = key, text, reply, time.monotonic() + 5.0, source_text
         emit("commit", key=key, hwnd=reply.hwnd)
 
-    def request_profile(self, key, message_id):
-        if self.profile or self.pending or self.sending:
+    def valid_target(self, key, reply):
+        tab = self.tabs.get(key)
+        return (tab is not None and tab is reply.target_tab and tab.available and key in self.open_keys
+                and self.hwnd == reply.hwnd
+                and self.incoming_direction(key) == reply.direction)
+
+    def request_profile(self, key, message_id, panel=0):
+        if self.profile or self.pending or self.sending or self.translating_reply:
             emit("notice", text="Une action est déjà en cours dans 3DXChat.")
             return
         tab = self.tabs.get(key) if isinstance(key, str) else None
@@ -790,7 +860,8 @@ class Service:
                 emit("notice", text="Le joueur de ce message n’est plus identifiable.")
                 return
             name = message.author
-        self.profile = ProfileRequest(key, name.strip(), message, time.monotonic() + 1.2)
+        self.profile = ProfileRequest(key, name.strip(), message, time.monotonic() + 1.6,
+                                      ChatPointer(self.hwnd, win), panel)
 
     def advance_profile(self, now):
         request = self.profile
@@ -798,9 +869,21 @@ class Service:
             return
         try:
             hwnd = self.hwnd
-            frame = win.client(hwnd) if self.source and win.foreground() == hwnd else None
+            active = win.foreground()
+            if request.step == "finish":
+                if now < request.deadline:
+                    return
+                request.pointer.restore()
+                self.profile = None
+                return
+            if (request.step == "locate" and active != hwnd and active in (None, 0, request.panel)
+                    and now < request.deadline - 1.0):
+                return
+            frame = win.client(hwnd) if self.source and active == hwnd else None
             if not frame:
                 raise RuntimeError("3DXChat doit être au premier plan pour ouvrir un profil.")
+            if request.step == "locate" and win.mouse_held() and now < request.deadline - 1.0:
+                return
             if now >= request.deadline:
                 raise RuntimeError("3DXChat n’a pas affiché le menu Profil du joueur.")
             menu = self.source.profile_menu(frame)
@@ -808,8 +891,9 @@ class Service:
                 name, button = menu
                 if name.casefold() != request.name.casefold():
                     raise RuntimeError("Le menu du jeu affiche un autre joueur. Ferme-le et réessaie.")
-                win.click(hwnd, button.center)
-                self.profile = None
+                request.pointer.move(button.center, click=True)
+                request.step = "finish"
+                request.deadline = now + 0.1
                 return
             if request.step == "menu":
                 return
@@ -818,6 +902,8 @@ class Service:
             if not chat:
                 raise RuntimeError("Cette discussion n’est plus ouverte dans le jeu.")
             if request.message is None:
+                if chat.name.strip().casefold() != request.name.casefold():
+                    raise RuntimeError("Le joueur de ce message n’est plus identifiable.")
                 point = self.profile_tab_point(frame, chat)
             else:
                 current = self.source.conversation(frame, include_messages=False, allow_local=True)
@@ -827,7 +913,7 @@ class Service:
                     rect = self.source.chat_tab_rect(chat.key, frame)
                     if not rect or not frame.contains(rect.center):
                         raise RuntimeError("L’onglet Local n’est pas visible dans le jeu.")
-                    win.click(hwnd, rect.center)
+                    request.pointer.move(rect.center, click=True)
                     request.step = "local"
                     return
                 point = self.source.profile_message_point(current, request.message, frame)
@@ -838,9 +924,10 @@ class Service:
                     if not peer:
                         raise RuntimeError("Le message n’est plus visible dans le Local de 3DXChat.")
                     point = self.profile_tab_point(frame, peer)
-            win.click(hwnd, point, right=True)
+            request.pointer.move(point, right=True)
             request.step = "menu"
         except (RuntimeError, ValueError, OSError) as exc:
+            request.pointer.restore()
             self.profile = None
             emit("notice", text=str(exc))
 
@@ -864,29 +951,57 @@ class Service:
             return
         key, text, reply = attempt.key, attempt.text, attempt.reply
         try:
-            delays = (0.22, 0.12, 0.12)
-            if attempt.step == 0 and not reply.select():
-                # The target is already selected, so there is no tab switch to wait for.
+            if attempt.receipt is None:
+                if not self.valid_target(key, reply) or self.tabs[key].conversation.key != reply.key:
+                    raise RuntimeError("Le canal a changé. Ton brouillon est conservé.")
+                if win.key_state(0x0D) < 0:
+                    if attempt.key_deadline is None:
+                        attempt.key_deadline = now + 1.0
+                    if now >= attempt.key_deadline:
+                        raise RuntimeError("Relâche Entrée pour laisser 3DXChat valider le message.")
+                    return
+                attempt.key_deadline = None
+            if attempt.step == 0:
                 attempt.step = 1
-            elif attempt.step == 0:
-                attempt.ready_at = time.monotonic() + delays[0]
-                attempt.step = 1
+                if reply.select():
+                    attempt.switch_deadline = now + 0.7
+                    attempt.ready_at = now + 0.04
+                    return
+            if attempt.step == 1:
+                if attempt.switch_deadline is not None and not reply.selected():
+                    if now >= attempt.switch_deadline:
+                        raise RuntimeError("Le canal actif a changé ou n’est plus visible.")
+                    attempt.ready_at = now + 0.025
+                    return
+                if reply.quote_key:
+                    if attempt.quote_deadline is None:
+                        attempt.quote_deadline = now + 1.5
+                    if not reply.select_quote():
+                        if now >= attempt.quote_deadline:
+                            raise RuntimeError("3DXChat n’a pas activé la citation. Le brouillon a été gardé.")
+                        attempt.ready_at = now + 0.03
+                        return
+                ready = reply.focus()
+                attempt.click_fallback = bool(reply.quote_key)
+                attempt.focus_deadline = now + 0.20
+                attempt.ready_at = now + (0.0 if ready else 0.035)
+                attempt.step = 2
                 return
-            if attempt.step < len(delays):
-                if attempt.step == 1:
-                    if reply.quote_key:
-                        if attempt.quote_deadline is None:
-                            attempt.quote_deadline = now + 1.5
-                        if not reply.select_quote():
-                            if now >= attempt.quote_deadline:
-                                raise RuntimeError("3DXChat n’a pas activé la citation. Le brouillon a été gardé.")
-                            attempt.ready_at = now + 0.03
-                            return
-                    reply.focus()
-                else:
-                    reply.fill(text)
-                attempt.ready_at = time.monotonic() + delays[attempt.step]
-                attempt.step += 1
+            if attempt.step == 2:
+                if not reply.focused():
+                    if now >= attempt.focus_deadline:
+                        if attempt.click_fallback:
+                            raise RuntimeError("Le champ de chat n’a pas pris le focus, ou il contient déjà un brouillon.")
+                        reply.focus(fallback=True)
+                        attempt.click_fallback = True
+                        attempt.focus_deadline = now + 0.40
+                    attempt.ready_at = now + 0.025
+                    return
+                reply.pointer.restore()
+                reply.fill(text)
+                attempt.fill_deadline = now + 0.7
+                attempt.ready_at = now + 0.035
+                attempt.step = 3
                 return
             if attempt.receipt is not None:
                 if reply.consumed(text):
@@ -894,8 +1009,17 @@ class Service:
                     return
                 if now >= attempt.receipt.deadline:
                     if attempt.retried:
-                        raise RuntimeError("3DXChat n’a pas validé le texte. Le brouillon a été gardé.")
-                    # The exact text is still in the focused field. Retry once.
+                        self.finish_send(attempt)
+                        return
+                    # Do not resubmit if an echo is already present despite
+                    # the game leaving the text in the composer.
+                    chat = reply.check(include_messages=True)
+                    if any(attempt.receipt.matches(msg, chat, self.own_id) for msg in chat.messages):
+                        self.finish_send(attempt)
+                        return
+                    if win.key_state(0x0D) < 0:
+                        self.finish_send(attempt)
+                        return
                     reply.submit(text)
                     attempt.retried = True
                     attempt.receipt.deadline = now + 0.35
@@ -903,16 +1027,15 @@ class Service:
                     return
                 attempt.ready_at = now + 0.02
                 return
-            tab = self.tabs.get(key)
-            if tab is None or tab.conversation.key != reply.key:
-                raise RuntimeError("Le canal a changé. Ton brouillon est conservé.")
+            if not reply.filled(text):
+                if now >= attempt.fill_deadline:
+                    raise RuntimeError("Le texte dans 3DXChat a changé. Vérifie le champ dans le jeu.")
+                attempt.ready_at = now + 0.025
+                return
+            tab = self.tabs[key]
             current = reply.check(include_messages=True)
             known = {msg.key for msg in tab.history}
             known.update(msg.key for msg in current.messages)
-            if win.key_state(0x0D) < 0:
-                if now >= attempt.ready_at + 1.0:
-                    raise RuntimeError("Relâche Entrée pour laisser 3DXChat valider le message.")
-                return
             reply.submit(text)
             attempt.ready_at = now + 0.02
             self.dispatch += 1
@@ -923,8 +1046,13 @@ class Service:
                                           tab if current.local else None, self.dispatch, reply.quote_key,
                                           source_text)
         except (RuntimeError, ValueError, OSError) as exc:
+            reply.pointer.restore()
+            if attempt.receipt is not None:
+                # Enter may have reached the server even when focus is lost.
+                self.finish_send(attempt)
+                return
             self.sending = None
-            emit("failed", text=str(exc), reopen=True)
+            emit("failed", text=str(exc), reopen=win.foreground() == self.hwnd)
 
     def finish_send(self, attempt):
         receipt = attempt.receipt
@@ -992,7 +1120,10 @@ class Service:
                     self.connecting = False
                     emit("failed", text=str(exc))
                 now = time.monotonic()
+                previous = self.sending
                 self.advance_send(now)
+                if previous is not None and self.sending is None and previous.receipt is not None:
+                    next_chat = now
                 self.advance_profile(now)
                 if now >= next_find:
                     self.find_game()
@@ -1008,6 +1139,10 @@ class Service:
                 if self.closed_tabs:
                     self.poll_game_tab()
         finally:
+            if self.profile:
+                self.profile.pointer.restore()
+            if self.sending:
+                self.sending.reply.pointer.restore()
             self.cancelled.set()
             if self.hotkey_thread:
                 win.post_message(self.hotkey_thread, 0x0012, 0, 0)

@@ -103,10 +103,11 @@ Copy-Item -LiteralPath (Join-Path $python 'LICENSE.txt') -Destination (Join-Path
 Copy-Item -LiteralPath (Join-Path $downloads "nsis-$nsisVersion/COPYING") -Destination (Join-Path $licences 'NSIS.txt')
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $payload "Mode d'emploi.txt")
 Set-Content -LiteralPath (Join-Path $licences 'Modeles.txt') -Encoding utf8 -Value @(
-    'Modèles de traduction anglais-français et français-anglais entraînés par OPUS-MT (Helsinki-NLP).',
+    "Modèles de traduction OPUS-MT (Helsinki-NLP) pour les paires suivantes avec l’anglais",
+    ($directions -join ', '),
     'Source des modèles et attribution : https://github.com/Helsinki-NLP/OPUS-MT-train',
     'Licence des modèles : https://creativecommons.org/licenses/by/4.0/',
-    'Paquets en_fr 1.9 et fr_en 1.9 préparés par Argos Open Tech : https://data.argosopentech.com/argospm/v1/',
+    'Paquets préparés par Argos Open Tech. Chaque dossier de modèle contient un fichier installation.json avec son URL et son empreinte.',
     'Les paquets sont distribués avec les composants de traduction nécessaires à ce logiciel.'
 )
 

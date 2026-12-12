@@ -187,10 +187,10 @@ fn updates_card(ui: &mut Ui, state: &UpdateState, error: &str, language: Languag
                     ui,
                     &format!("{} · {version}", language.text("Mise à jour disponible")),
                 );
-                if *can_install {
-                    if action(ui, language.text("Installer et relancer"), 165.0, true).clicked() {
-                        choice = UpdateAction::Install;
-                    }
+                if *can_install
+                    && action(ui, language.text("Installer et relancer"), 165.0, true).clicked()
+                {
+                    choice = UpdateAction::Install;
                 }
                 ui.hyperlink_to(language.text("Voir la publication GitHub ↗"), url);
             }

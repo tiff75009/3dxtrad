@@ -77,7 +77,8 @@ def enable_dpi():
 
 def pointer():
     point = W.POINT()
-    cursor_pos(ctypes.byref(point))
+    if not cursor_pos(ctypes.byref(point)):
+        raise RuntimeError("Cette partie du chat de 3DXChat est masquée.")
     return point.x, point.y
 
 
@@ -198,10 +199,52 @@ def move_pointer(hwnd, point):
         raise RuntimeError("3DXChat a perdu le premier plan.")
     if at(point) != hwnd:
         raise RuntimeError("Cette partie du chat de 3DXChat est masquée.")
-    set_cursor(*point)
+    if not set_cursor(*point) or pointer() != point or at(point) != hwnd:
+        raise RuntimeError("Cette partie du chat de 3DXChat est masquée.")
+
+
+class ChatPointer:
+    """Keep track only of movements initiated by the current chat action."""
+    def __init__(self, hwnd, transport):
+        self.hwnd = hwnd
+        self.transport = transport
+        self.origin = self.last = None
+
+    def move(self, point, *, click=False, right=False):
+        win = self.transport
+        current = win.pointer()
+        if (self.last is not None and current != self.last) or win.mouse_held():
+            self.origin = self.last = None
+            raise RuntimeError("Action interrompue par un mouvement de souris.")
+        if self.origin is None:
+            self.origin = current
+        self.last = point
+        if right:
+            win.click(self.hwnd, point, right=True)
+        elif click:
+            win.click(self.hwnd, point)
+        else:
+            win.move_pointer(self.hwnd, point)
+
+    def restore(self):
+        origin, last = self.origin, self.last
+        self.origin = self.last = None
+        win = self.transport
+        try:
+            if (origin is not None and origin != last and win.foreground() == self.hwnd
+                    and not win.mouse_held() and win.pointer() == last):
+                win.set_cursor(*origin)
+        except (RuntimeError, OSError):
+            pass  # Cursor restoration must never turn a successful send into a failure.
+
+
+def mouse_held():
+    return any(key_state(key) < 0 for key in (0x01, 0x02, 0x04, 0x05, 0x06))
 
 
 def click(hwnd, point, *, right=False):
+    if mouse_held():
+        raise RuntimeError("Action interrompue par un mouvement de souris.")
     move_pointer(hwnd, point)
     flags = (8, 16) if right else (2, 4)
     inject(hwnd, [Input(0, InputData(mouse=Mouse(0, 0, 0, flag, 0, 0))) for flag in flags])

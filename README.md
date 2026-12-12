@@ -5,12 +5,14 @@ Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une roo
 - Dans **Paramètres → Interface → Ma langue**, choisis le français, l’anglais, l’espagnol, le russe, l’italien ou l’allemand. Ce choix règle à la fois l’interface et la langue dans laquelle tu écris et lis.
 - En haut d’un MP ou du **Local**, choisis la **Langue du chat**. Les réponses entrantes et sortantes sont traduites dans les deux sens. La langue proposée aux nouveaux chats se règle dans **Paramètres → Traduction**.
 - Appuie sur **Entrée** ou clique sur **Envoyer**. 3DXChat reçoit la traduction et 3dxtrad garde ta version originale dans ta bulle après confirmation. Survole-la pour relire le texte envoyé. Commence ton message par `/me ` pour l’envoyer comme une action dans le jeu.
+- Si le bon chat est déjà ouvert, 3dxtrad privilégie le clavier. Un clic peut encore servir à changer d’onglet, à sélectionner une citation, à ouvrir un profil ou à activer le champ si le clavier ne suffit pas. Après un clic, le pointeur revient à sa position de départ si tu ne l’as pas déplacé et si le jeu est toujours au premier plan.
+- Le clic droit sur une bulle permet de copier le texte affiché ou le texte du jeu. Le presse-papiers est utilisé uniquement pour cette commande de copie.
 - La confirmation se fait en arrière-plan. Si elle expire, **Récupérer le texte** remet le brouillon dans le champ de saisie.
 - Dans **Paramètres → Traduction → Ton de mes messages**, choisis **Abrégé**, **Naturel**, **Familier** ou **Soutenu**. Les trois premiers gardent le style chat en évitant les points finaux ajoutés. Avec le moteur local, les différences de formulation reposent sur des règles simples.
 - Saisis `/roll`, `/rollx` ou une variante numérique comme `/roll100` et appuie sur **Entrée**. 3dxtrad transmet la commande au jeu telle quelle, sans traduction.
 - Le bouton **☺** ouvre les émojis de 3DXChat. Sélectionne-les dans la grille, puis clique sur un émoji ajouté au brouillon pour le retirer. Les extras s’affichent sous leur nom quand ils n’ont pas d’équivalent Unicode.
 - Fais défiler le fil pour relire la discussion. Il suit les nouveaux messages tant que tu es en bas. Le panneau reste visible à l’envoi.
-- **Local** affiche le chat de la room, même si un MP est ouvert dans le jeu. Tu peux y lire et traduire les messages, puis répondre dans la room depuis le champ de saisie.
+- **Local** affiche le chat de la room, même si un MP est ouvert dans le jeu. Si la room ne propose pas de canal Local, 3dxtrad indique son indisponibilité et bloque l’envoi dans cet onglet.
 - **Live** active ou désactive la traduction automatique de l’onglet affiché. Tous les onglets démarrent en mode normal. Une pulsation verte signale les onglets en Live.
 - Un onglet contenant des messages non lus pulse en ambre et affiche leur nombre. Ouvre l’onglet ou descends en bas du fil pour les marquer comme lus.
 - Dans **Paramètres → Interface**, désactive **Clignotement du Local** pour garder son compteur sans animation.

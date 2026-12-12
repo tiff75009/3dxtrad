@@ -38,6 +38,7 @@ class ChatTests(unittest.TestCase):
         self.service.sending = None
         self.service.profile = None
         self.service.pending = None
+        self.service.translating_reply = None
         self.service.source = Mock()
         self.service.settings = Settings()
         self.service.read_chat = Mock()
@@ -89,7 +90,7 @@ class ChatTests(unittest.TestCase):
 
     @patch("service.emit")
     def test_only_changed_messages_are_sent(self, emit):
-        self.tab.history = [message((str(row),)) for row in range(5000)]
+        self.tab.history = [message((str(row),), sender="recipient") for row in range(5000)]
         self.service.publish()
         initial = emit.call_args.kwargs
         self.assertEqual(len(initial["tabs"][0]["messages"]), 5000)
@@ -119,6 +120,7 @@ class ChatTests(unittest.TestCase):
     @patch("service.Reply")
     def test_send_translates_once_before_handing_off_to_the_game(self, reply, emit):
         reply.return_value.hwnd = 1
+        reply.return_value.key = self.tab.conversation.key
         self.service.translate_reply = Mock(return_value="See you")
         self.service.job = Mock(side_effect=lambda job: self.service.finish_job(job()))
         self.service.process({"action": "send", "key": "recipient", "text": "À plus"})
@@ -223,6 +225,8 @@ class ChatTests(unittest.TestCase):
         game_tab = Rect(100, 50, 180, 75)
         button = Rect(80, 80, 110, 110)
         win.foreground.return_value = 1
+        win.mouse_held.return_value = False
+        win.pointer.side_effect = [(20, 20), (122, 62), button.center]
         win.client.return_value = frame
         self.service.source.conversations.return_value = None, (self.tab.conversation,)
         self.service.source.chat_tab_rect.return_value = game_tab
@@ -233,7 +237,9 @@ class ChatTests(unittest.TestCase):
         win.click.assert_called_once_with(1, (122, 62), right=True)
         self.service.advance_profile(now + 0.1)
         win.click.assert_called_with(1, button.center)
+        self.service.advance_profile(now + 0.21)
         self.assertIsNone(self.service.profile)
+        win.set_cursor.assert_called_once_with(20, 20)
 
     @patch("service.emit")
     @patch("service.win")
@@ -247,6 +253,7 @@ class ChatTests(unittest.TestCase):
         self.service.source.conversation.return_value = local
         self.service.source.profile_message_point.return_value = (52, 94)
         self.service.source.profile_menu.side_effect = [None, ("Someone Else", frame)]
+        win.mouse_held.return_value = False
         win.foreground.return_value = 1
         win.client.return_value = frame
         self.service.process({"action": "profile", "key": "room-local", "id": "local-id"})
@@ -289,13 +296,16 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(reply.submit.call_count, 2)
         self.service.advance_send(self.service.sending.receipt.deadline)
         self.assertEqual(reply.submit.call_count, 2)
-        self.assertEqual(self.service.receipts, [])
-        self.assertEqual(emit.call_args.args[0], "failed")
+        # Enter was already submitted. Tracking its echo prevents duplicate
+        # messages when the game is slow to clear the field.
+        self.assertEqual(len(self.service.receipts), 1)
+        self.assertEqual(emit.call_args.args[0], "awaiting_send")
 
     @patch("service.emit")
     @patch("service.Reply")
     def test_pending_confirmation_does_not_block_the_next_send(self, reply, emit):
         reply.return_value.hwnd = 1
+        reply.return_value.key = self.tab.conversation.key
         self.service.receipts = [SendReceipt("recipient", 1, "Hello", set(), 20, None, 1)]
         self.service.translate_reply = Mock(return_value="Hi")
         self.service.job = Mock(side_effect=lambda job: self.service.finish_job(job()))
@@ -335,6 +345,8 @@ class ChatTests(unittest.TestCase):
         frame = Rect(0, 0, 250, 250)
         chat = Conversation((1, "recipient", 100), "Peer", 20, frame, frame, ())
         transport = Mock()
+        transport.mouse_held.return_value = False
+        transport.pointer.side_effect = [(10, 10), (30, 70)]
         transport.foreground.return_value = 1
         transport.client.return_value = frame
         source = Mock()
@@ -370,6 +382,7 @@ class ChatTests(unittest.TestCase):
     @patch("service.emit")
     @patch("service.Reply")
     def test_send_passes_the_original_message_id_to_the_native_composer(self, reply, emit):
+        reply.return_value.key = self.tab.conversation.key
         source = Message(("original",), "Other", "Hi", "12:02", None, "recipient")
         self.tab.history = [source]
         reply.return_value.hwnd = 1

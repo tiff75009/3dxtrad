@@ -2,6 +2,7 @@ import hashlib
 import json
 import sqlite3
 from contextlib import closing
+from itertools import batched
 
 from fournisseurs import CONFIG, dpapi
 
@@ -41,14 +42,15 @@ class TranslationCache:
         with closing(sqlite3.connect(self.path, timeout=1)) as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone():
                 return {}
-            for fingerprint, message_keys in keys.items():
-                row = db.execute(f"SELECT translation FROM {table} WHERE key = ?", (fingerprint,)).fetchone()
-                if row:
+            for batch in batched(keys, 400):
+                placeholders = ",".join("?" for _ in batch)
+                query = f"SELECT key, translation FROM {table} WHERE key IN ({placeholders})"
+                for fingerprint, encrypted in db.execute(query, batch):
                     try:
-                        text = dpapi(row[0], False).decode("utf-8")
-                    except (OSError, UnicodeError):
+                        text = dpapi(encrypted, False).decode("utf-8")
+                    except (OSError, UnicodeError, TypeError):
                         continue
-                    translations.update(dict.fromkeys(message_keys, text))
+                    translations.update(dict.fromkeys(keys[fingerprint], text))
         return translations
 
     def save(self, partner, messages):

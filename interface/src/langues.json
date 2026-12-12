@@ -1,4 +1,32 @@
 {
+  "Action interrompue par un mouvement de souris.": [
+    "Mouse input interrupted the action.",
+    "El movimiento del ratón interrumpió la acción.",
+    "Действие прервано из-за движения мыши.",
+    "Il movimento del mouse ha interrotto l’azione.",
+    "Die Mausbewegung hat die Aktion unterbrochen."
+  ],
+  "Local indisponible ici": [
+    "Local chat is unavailable here",
+    "El chat local no está disponible aquí",
+    "Локальный чат здесь недоступен",
+    "La chat locale non è disponibile qui",
+    "Der lokale Chat ist hier nicht verfügbar"
+  ],
+  "Copier le texte": [
+    "Copy text",
+    "Copiar texto",
+    "Копировать текст",
+    "Copia testo",
+    "Text kopieren"
+  ],
+  "Copier le texte du jeu": [
+    "Copy in-game text",
+    "Copiar texto del juego",
+    "Копировать текст из игры",
+    "Copia testo del gioco",
+    "Spieltext kopieren"
+  ],
   "Ma langue": [
     "My language",
     "Mi idioma",

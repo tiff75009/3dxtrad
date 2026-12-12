@@ -343,12 +343,14 @@ class App:
             else:
                 reply.submit(english)
         except RuntimeError as exc:
+            reply.pointer.restore()
             self.open_panel()
             self.report(str(exc))
             return
         if step < 2:
             self.root.after(150, lambda: self.deliver(reply, english, step + 1))
         else:
+            reply.pointer.restore()
             self.draft.set("")
             self.report("Réponse anglaise soumise au chat.")
 

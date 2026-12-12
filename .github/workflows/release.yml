@@ -51,6 +51,8 @@ jobs:
         run: |
           .\.venv\Scripts\python.exe -m unittest discover -s tests
           if ($LASTEXITCODE -ne 0) { throw 'Les tests du chat ont échoué.' }
+          cargo test --release --locked --manifest-path interface/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw "Les tests de l’interface ont échoué." }
           .\compiler_distribution.ps1 -OutputPath '.\dist\3dxtrad-setup-x64.exe'
           .\verifier_distribution.ps1 -InstallerPath '.\dist\3dxtrad-setup-x64.exe' -SkipWindowCheck
       - name: Publier l’installateur sur GitHub Releases
@@ -68,6 +70,8 @@ jobs:
           $tag = "v$env:THREEDXTRAD_VERSION"
           $setup = Get-Item -LiteralPath 'dist/3dxtrad-setup-x64.exe'
           $digest = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          .\.venv\Scripts\python.exe -c 'import sys, mises_a_jour as m; r = m.release_info(sys.argv[1], int(sys.argv[2]), sys.argv[3]); sys.exit(0 if r.digest else 1)' $tag $setup.Length "sha256:$digest"
+          if ($LASTEXITCODE -ne 0) { throw "L’installateur est incompatible avec la mise à jour intégrée." }
           $manifest = @{
             tag = $tag
             file = $setup.Name

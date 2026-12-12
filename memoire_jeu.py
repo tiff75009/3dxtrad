@@ -346,7 +346,8 @@ class GameMemory:
         if not nodes or self.node_name(nodes[3]) != b"QuadButton Profile":
             nodes = self.profile_nodes = self.profile_menu_nodes()
         if not nodes:
-            raise RuntimeError("Cette version du jeu ne présente pas le menu Profil reconnu.")
+            # The context menu may only be instantiated by the first right click.
+            return None
         menu, title, label, button = nodes
         cache = {}
         rect = self.screen_rect(button, frame, cache)
@@ -363,6 +364,9 @@ class GameMemory:
         return None
 
     def screen_rect(self, transform, frame, cache):
+        if frame is None:
+            return None
+
         def layout(node, depth=0):
             if not node or depth > 16:
                 return None
@@ -372,7 +376,8 @@ class GameMemory:
             if not self.node_is_active(node) or len(data) != RECT_LAYOUT.size:
                 return None
             rx, ry, rw, rh, ax, ay, bx, by, dx, dy, _, _, px, py = RECT_LAYOUT.unpack(data)
-            if not all(math.isfinite(v) and abs(v) <= 100_000 for v in (rx, ry, rw, rh, dx, dy)):
+            if not all(math.isfinite(v) and abs(v) <= 100_000
+                       for v in (rx, ry, rw, rh, ax, ay, bx, by, dx, dy, px, py)):
                 return None
             parent = self.pointer(node + 0x90)
             if not parent:
@@ -397,7 +402,7 @@ class GameMemory:
             return value
 
         result = layout(transform)
-        if result is None or frame is None:
+        if result is None:
             return None
         left, bottom, width, height, _, _, cw, ch = result
         sx, sy = frame.size[0] / cw, frame.size[1] / ch
@@ -633,18 +638,40 @@ class GameMemory:
             )
         return None
 
+    def private_panels(self, content):
+        # A PM has no ChatTabParent until its first message. The current client
+        # keeps those buttons in groups on the configured side of the chat.
+        root = self.transform_of(self.pointer(content + 0x140))
+        layout = self.named_child(root, b"CHAT MAIN Layout")
+        for side in self.children(layout):
+            if self.node_name(side) not in (b"LeftPMLayout", b"RightPMLayout", b"TopPMLayout", b"BottomPMLayout"):
+                continue
+            for group in self.children(side):
+                if not self.node_is_active(group):
+                    continue
+                if pm := self.component(group, "PMPanel"):
+                    yield pm
+                else:
+                    for node in self.children(group):
+                        if self.node_is_active(node) and (pm := self.component(node, "PMPanel")):
+                            yield pm
+        # Older layouts expose the list directly.
+        users = self.pointer(self.pointer(content + 0x38) + 0x10)
+        users_transform = self.pointer(self.pointer(users + 0x30) + 8)
+        for node in self.children(users_transform):
+            if self.node_is_active(node) and (pm := self.component(node, "PMPanel")):
+                yield pm
+
     def conversations(self, frame, *, include_messages=True):
         active = self.conversation(frame, include_messages=include_messages, allow_local=True)
         manager = self.manager()
         local_button = self.pointer(manager + 0x38)
         tabs = self.pointer(manager + 0x1A8)
         array = self.pointer(tabs + 0x10)
-        if self.kind(array) != "ChatTabParent[]":
-            return active, (active,) if active else ()
         size = self.number(tabs + 0x18)
-        if not 0 <= size <= min(256, self.number(array + 0x18)):
-            return active, (active,) if active else ()
-        addresses = self.read(array + 0x20, size * 8)
+        addresses = b""
+        if self.kind(array) == "ChatTabParent[]" and 0 < size <= min(256, self.number(array + 0x18)):
+            addresses = self.read(array + 0x20, size * 8)
         conversations = {}
         for tab, in POINTER.iter_unpack(addresses):
             if self.kind(tab) != "ChatTabParent":
@@ -668,12 +695,10 @@ class GameMemory:
                 conversations[key] = Conversation(key, name, 0, None, None, messages)
         # The private-user list also holds tabs that have never had a message.
         content = self.pointer(manager + 0x100)
-        users = self.pointer(self.pointer(content + 0x38) + 0x10)
-        users_transform = self.pointer(self.pointer(users + 0x30) + 8)
-        for node in self.children(users_transform):
-            if not self.node_is_active(node):
+        known_buttons = {key[2] for key in conversations}
+        for pm in self.private_panels(content):
+            if self.pointer(pm + 0x18) in known_buttons:
                 continue
-            pm = self.component(node, "PMPanel")
             if recipient := self.private_recipient(pm):
                 partner, name, button = recipient
                 key = self.pid, partner, button
@@ -681,6 +706,10 @@ class GameMemory:
         if active:
             conversations[active.key] = active
         return active, tuple(sorted(conversations.values(), key=lambda chat: not chat.local))
+
+    def local_available(self, chat):
+        button = self.pointer(self.manager() + 0x38)
+        return bool(button and chat.key[2] == button and self.node_is_active(self.transform_of(button)))
 
     def chat_tab_rect(self, key, frame):
         _, tabs = self.conversations(None, include_messages=False)
@@ -735,4 +764,7 @@ class GameMemory:
         return self.string(self.pointer(conversation.input + 0x218))
 
     def input_focused(self, conversation):
-        return self.number(conversation.input + 0x268, 1) == 1
+        state = self.number(conversation.input + 0x268, 1)
+        if state not in (0, 1):
+            raise RuntimeError("Le canal actif a changé ou n’est plus visible.")
+        return state == 1

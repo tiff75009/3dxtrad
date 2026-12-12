@@ -98,15 +98,24 @@ def translated_roll(text, language="fr"):
 
 
 def with_sprites(text, translate):
+    def translate_part(phrase):
+        if not any(char.isalpha() for char in phrase) or re.fullmatch(
+                r"(?:https?://|www\.)\S+|[\w.%+-]+@[\w.-]+\.[a-z]{2,}", phrase, re.IGNORECASE):
+            return phrase
+        translated = translate(phrase)
+        if not translated or not translated.strip():
+            raise ValueError("La traduction est vide ou commence par une commande du jeu.")
+        return translated
+
     translated = []
     start = 0
     for sprite in SPRITE.finditer(text):
         if phrase := text[start:sprite.start()].strip():
-            translated.append(translate(phrase))
+            translated.append(translate_part(phrase))
         translated.append(sprite[0])
         start = sprite.end()
     if phrase := text[start:].strip():
-        translated.append(translate(phrase))
+        translated.append(translate_part(phrase))
     return compact(" ".join(translated))
 
 

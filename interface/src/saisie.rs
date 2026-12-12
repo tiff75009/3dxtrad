@@ -18,6 +18,7 @@ pub(super) fn is_roll_command(text: &str) -> bool {
 enum Icon {
     Smile,
     Send,
+    Pending,
 }
 
 fn icon_button(
@@ -47,6 +48,12 @@ fn icon_button(
         }
         let stroke = Stroke::new(1.6_f32, ink);
         match icon {
+            Icon::Pending => {
+                Spinner::new()
+                    .size(16.0)
+                    .color(ink)
+                    .paint_at(ui, rect.shrink(8.0));
+            }
             Icon::Smile => {
                 p.circle_stroke(center, 7.7, stroke);
                 for x in [-2.7, 2.7] {
@@ -86,7 +93,9 @@ impl Panel {
         draft_mismatch: bool,
     ) {
         let language = self.settings.language;
-        let edit_id = Id::new("draft");
+        // Keep selection, cursor position and undo history private to this chat.
+        let edit_id = Id::new(("draft", &self.chat));
+        let available = self.chat_available();
         let ink = text_on(surface);
         let soft = surface.lerp_to_gamma(ink, 0.67);
         let outlined = ui.memory(|memory| memory.has_focus(edit_id)) || self.focus_entry;
@@ -114,7 +123,7 @@ impl Panel {
                         ui,
                         Icon::Smile,
                         language.text("Émojis de 3DXChat"),
-                        !self.busy && !self.emojis.is_empty(),
+                        !self.busy && !self.emojis.is_empty() && !self.chat.is_empty(),
                         if self.emoji_open {
                             surface.lerp_to_gamma(ink, 0.16)
                         } else {
@@ -128,7 +137,7 @@ impl Panel {
                     let edit_space =
                         (ui.available_width() - ICON_SIZE - ui.spacing().item_spacing.x).max(64.0);
                     let edit = ui.add_enabled(
-                        !self.busy,
+                        !self.busy && !self.chat.is_empty(),
                         TextEdit::singleline(&mut self.draft)
                             .id(edit_id)
                             .desired_width(edit_space)
@@ -148,7 +157,7 @@ impl Panel {
                             .margin(Margin::ZERO)
                             .frame(Frame::NONE),
                     );
-                    if self.focus_entry && !self.busy {
+                    if self.focus_entry && !self.busy && !self.chat.is_empty() {
                         edit.request_focus();
                         self.focus_entry = false;
                     }
@@ -164,12 +173,16 @@ impl Panel {
                         .get(&self.chat)
                         .is_some_and(|emojis| !emojis.is_empty());
                     let ready = !self.busy && (!self.draft.trim().is_empty() || has_emojis);
-                    let can_send = ready && !self.chat.is_empty() && !draft_mismatch;
+                    let can_send = ready && available && !draft_mismatch;
                     let roll = is_roll_command(&self.draft);
                     let send = icon_button(
                         ui,
-                        Icon::Send,
-                        if roll {
+                        if self.busy { Icon::Pending } else { Icon::Send },
+                        if self.busy {
+                            language.text("Préparation…")
+                        } else if !available && self.local {
+                            language.text("Local indisponible ici")
+                        } else if roll {
                             language.text("Lancer les dés · Entrée")
                         } else if language == self.partner_language() {
                             language.text("Envoyer · Entrée")
@@ -182,14 +195,18 @@ impl Panel {
                         } else {
                             surface.lerp_to_gamma(ink, 0.14)
                         },
-                        if can_send { text_on(accent) } else { soft },
+                        if self.busy { accent } else if can_send { text_on(accent) } else { soft },
                     )
                     .clicked();
-                    let enter = (edit.has_focus() || edit.lost_focus())
-                        && ui
-                            .input(|input| input.key_pressed(Key::Enter) && !input.modifiers.shift);
+                    let enter = (edit.has_focus() || edit.lost_focus()) && !Popup::is_any_open(ui.ctx())
+                        && ui.input(|input| input.events.iter().any(|e| matches!(e,
+                            Event::Key { key: Key::Enter, pressed: true, repeat: false, modifiers, .. }
+                                if modifiers.is_none()
+                        )));
                     if (send || enter) && can_send {
                         self.reply();
+                    } else if edit.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
+                        edit.request_focus();
                     }
                 });
             });

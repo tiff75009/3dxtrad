@@ -19,7 +19,8 @@ MANIFEST = "3dxtrad-update.json"
 RELEASES = f"https://github.com/{REPO}/releases"
 VERSION = re.compile(r"v?(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})")
 SHA256 = re.compile(r"sha256:([a-f0-9]{64})")
-MAX_BYTES = 400 * 1024 * 1024
+# Ten offline models are bundled since 0.2.21 (~827 MiB compressed).
+MAX_BYTES = 1536 * 1024 * 1024
 DOWNLOAD_HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
 
@@ -72,7 +73,9 @@ def verify_download_host(response):
 
 def release_info(tag, size, digest):
     version_parts(tag)
-    if (match := SHA256.fullmatch(digest or "")) and type(size) is int and 0 < size <= MAX_BYTES:
+    if type(size) is not int or not 0 < size <= MAX_BYTES:
+        raise ValueError("La taille de l’installateur est incorrecte.")
+    if match := SHA256.fullmatch(digest or ""):
         return Release(tag, size, match[1])
     return Release(tag)
 
