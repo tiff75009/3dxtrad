@@ -1,6 +1,8 @@
 # 3dxtrad
 
-Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une room dans 3DXChat. La connexion initiale peut prendre quelques secondes.
+Ouvre **3dxtrad**, puis choisis **3DXChat** ou **Match3D Reborn** dans **Paramètres → Interface → Jeu actif**. Clique sur **Enregistrer**. Le panneau se reconnecte sans redémarrage et conserve ce choix. Rejoins une room pour afficher le Local.
+
+Si tu as ouvert plusieurs fenêtres du même jeu, passe au premier plan sur celle que tu veux suivre. 3dxtrad garde cette fenêtre quand tu reviens au panneau. Les brouillons restent associés à leur fenêtre tant que 3dxtrad est ouvert. Le mode Live est à réactiver après un changement de fenêtre de jeu ou de jeu.
 
 - Dans **Paramètres → Interface → Ma langue**, choisis le français, l’anglais, l’espagnol, le russe, l’italien ou l’allemand. Ce choix règle à la fois l’interface et la langue dans laquelle tu écris et lis.
 - En haut d’un MP ou du **Local**, choisis la **Langue du chat**. Les réponses entrantes et sortantes sont traduites dans les deux sens. La langue proposée aux nouveaux chats se règle dans **Paramètres → Traduction**.
@@ -10,7 +12,8 @@ Ouvre **3dxtrad** depuis le Bureau ou la recherche Windows, puis rejoins une roo
 - La confirmation se fait en arrière-plan. Si elle expire, **Récupérer le texte** remet le brouillon dans le champ de saisie.
 - Dans **Paramètres → Traduction → Ton de mes messages**, choisis **Abrégé**, **Naturel**, **Familier** ou **Soutenu**. Les trois premiers gardent le style chat en évitant les points finaux ajoutés. Avec le moteur local, les différences de formulation reposent sur des règles simples.
 - Saisis `/roll`, `/rollx` ou une variante numérique comme `/roll100` et appuie sur **Entrée**. 3dxtrad transmet la commande au jeu telle quelle, sans traduction.
-- Le bouton **☺** ouvre les émojis de 3DXChat. Sélectionne-les dans la grille, puis clique sur un émoji ajouté au brouillon pour le retirer. Les extras s’affichent sous leur nom quand ils n’ont pas d’équivalent Unicode.
+- Le bouton **☺** ouvre les émojis de 3DXChat. Sélectionne-les dans la grille, puis clique sur un émoji ajouté au brouillon pour le retirer. Les bulles, citations et brouillons affichent les images du jeu, chargées depuis son installation locale. Si une image est indisponible, 3dxtrad affiche le caractère Unicode correspondant ou le nom du smiley.
+- Le Local, les MP et les citations affichent les couleurs du jeu. Pour colorer une partie de ton message, écris par exemple `Ordre de lancer : <color=#33f098>Luna, Alex, Sky</color>`. La liste apparaît en vert. Les balises sont conservées à l’envoi et masquées dans la bulle et la copie du texte.
 - Fais défiler le fil pour relire la discussion. Il suit les nouveaux messages tant que tu es en bas. Le panneau reste visible à l’envoi.
 - **Local** affiche le chat de la room, même si un MP est ouvert dans le jeu. Si la room ne propose pas de canal Local, 3dxtrad indique son indisponibilité et bloque l’envoi dans cet onglet.
 - **Live** active ou désactive la traduction automatique de l’onglet affiché. Tous les onglets démarrent en mode normal. Une pulsation verte signale les onglets en Live.
@@ -37,6 +40,8 @@ Ouvre **Paramètres → Traduction → OpenAI**, choisis un modèle ou saisis so
 Le moteur local est sélectionné au départ. En mode OpenAI, les textes à traduire sont transmis à l’API et les appels utilisent le quota du compte. L’option **En Live, traduire aussi les messages déjà chargés** étend la traduction automatique à l’historique chargé. Les appels utilisent [l’API Responses](https://developers.openai.com/api/reference/resources/responses/methods/create) avec `store: false`.
 
 ## Installation et compatibilité
+
+Le panneau transparent utilise le rendu logiciel de Windows pour limiter la concurrence avec le jeu quand la carte graphique est très sollicitée. Une fois la fenêtre réduite, le panneau cesse de dessiner les animations et le suivi des conversations continue. Si Windows refuse cet affichage, 3dxtrad revient automatiquement au rendu OpenGL. Tu peux aussi le sélectionner au démarrage avec `3dxtrad.exe --opengl`.
 
 L’installateur Windows 10 ou 11 x64 inclut les modèles de traduction hors ligne. Le moteur local passe par l’anglais entre deux autres langues. Le dossier proposé est `%LOCALAPPDATA%\Programs\RommIA\3dxtrad`. La lecture directe a été développée pour le client 3DXChat 3.4.
 

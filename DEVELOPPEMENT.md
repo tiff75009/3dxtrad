@@ -1,6 +1,8 @@
 # Modifier 3dxtrad
 
-3dxtrad traduit le chat Local et les messages privés de 3DXChat. L’interface est en Rust avec egui. Le moteur Python lit les messages et fournit la traduction hors ligne ou via OpenAI.
+3dxtrad traduit le chat Local et les messages privés de 3DXChat et de Match3D Reborn. L’interface est en Rust avec egui. Le moteur Python lit les messages et fournit la traduction hors ligne ou via OpenAI.
+
+Les deux clients utilisent `3DXChat.exe`. Le sélecteur vérifie le titre et le produit déclaré dans `3DXChat_Data/app.info`. Les valeurs persistées sont `3dxchat` et `match3d`. Les préférences par conversation et les clés du cache de Match3D sont préfixées pour préserver les données de 3DXChat.
 
 ## Préparer Windows
 
@@ -20,6 +22,7 @@ Pour ouvrir la démo avec des conversations fictives, lance cette commande dans 
 |---|---|
 | `interface/src/main.rs` | Fenêtre de chat, bulles, onglets, non-lus et communication avec le moteur |
 | `interface/src/saisie.rs` | Barre de saisie, émojis et bouton d’envoi |
+| `interface/src/atlas.rs` et `interface/src/smileys.rs` | Lecture locale de la planche Emoji de TextMesh Pro et affichage dans les textes. Les images du jeu ne sont pas incluses dans l’installateur. |
 | `interface/src/reglages.rs` | Paramètres et aperçu d’apparence |
 | `interface/src/resize.rs` | Redimensionnement et clics à travers les zones vides |
 | `service.py` | Suivi des conversations, mode Live et coordination de la traduction |

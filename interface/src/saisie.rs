@@ -94,7 +94,7 @@ impl Panel {
     ) {
         let language = self.settings.language;
         // Keep selection, cursor position and undo history private to this chat.
-        let edit_id = Id::new(("draft", &self.chat));
+        let edit_id = Id::new(("draft", self.settings.game, self.game as isize, &self.chat));
         let available = self.chat_available();
         let ink = text_on(surface);
         let soft = surface.lerp_to_gamma(ink, 0.67);
@@ -122,7 +122,7 @@ impl Panel {
                     let emoji = icon_button(
                         ui,
                         Icon::Smile,
-                        language.text("Émojis de 3DXChat"),
+                        &self.settings.game.message(language,"Émojis de 3DXChat"),
                         !self.busy && !self.emojis.is_empty() && !self.chat.is_empty(),
                         if self.emoji_open {
                             surface.lerp_to_gamma(ink, 0.16)

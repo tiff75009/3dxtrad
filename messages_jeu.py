@@ -4,6 +4,50 @@ from moteur import compact
 
 
 SPRITE = re.compile(r'<sprite name="[A-Za-z0-9_-]{1,120}">')
+COLOR_NAMES = {
+    "black": "#000000", "blue": "#0000ff", "green": "#008000", "orange": "#ffa500",
+    "purple": "#800080", "red": "#ff0000", "white": "#ffffff", "yellow": "#ffff00",
+    "aqua": "#00ffff", "cyan": "#00ffff", "lime": "#00ff00", "magenta": "#ff00ff",
+    "grey": "#808080", "gray": "#808080", "pink": "#ffc0cb",
+}
+HEX = r"#(?:[a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})"
+COLOR = re.compile(
+    rf'<(?:/color\s*|(?P<short>{HEX})|color\s*=\s*(?P<q>["\']?)'
+    rf'(?P<value>{HEX}|{"|".join(COLOR_NAMES)})(?P=q)\s*)>', re.I | re.ASCII,
+)
+GAME_TAG = re.compile(rf"{COLOR.pattern}|{SPRITE.pattern}", COLOR.flags)
+PLAYER_LIST = re.compile(r"[\w.-]{1,32}(?:,\s*[\w.-]{1,32})+")
+
+
+def color_tags(text):
+    return [tag[0] for tag in COLOR.finditer(text)] if "<" in text else []
+
+
+def display_text(text):
+    """Keep normal messages as strings. Only send styled runs for the panel to paint."""
+    if not text or "<" not in text:
+        return text
+    runs = []
+    stack = [None]
+    start = 0
+    for tag in COLOR.finditer(text):
+        value = tag["short"] or tag["value"]
+        if not value and len(stack) == 1:
+            continue
+        if tag.start() > start:
+            runs.append((stack[-1], text[start:tag.start()]))
+        if value:
+            stack.append(COLOR_NAMES.get(value.lower(), value))
+        else:
+            stack.pop()
+        start = tag.end()
+    if not start:
+        return text
+    if start < len(text):
+        runs.append((stack[-1], text[start:]))
+    return runs or ""
+
+
 ROLL = re.compile(r"rolls out\s+([0-9]+)\s+of\s+([0-9]+)[.!]?", re.IGNORECASE)
 ROLL_COMMAND = re.compile(r"/roll(?:x|[0-9]+)?", re.IGNORECASE | re.ASCII)
 REPLY_TONES = {
@@ -97,29 +141,48 @@ def translated_roll(text, language="fr"):
     return ROLL_FORMATS[language].format(*match.groups()) if match else None
 
 
-def with_sprites(text, translate):
-    def translate_part(phrase):
-        if not any(char.isalpha() for char in phrase) or re.fullmatch(
-                r"(?:https?://|www\.)\S+|[\w.%+-]+@[\w.-]+\.[a-z]{2,}", phrase, re.IGNORECASE):
-            return phrase
-        translated = translate(phrase)
+def with_sprites(text, translate, *, batch=False):
+    """Translate only text, then insert it between the original game tags, without adding spaces."""
+    parts = []
+    slots = []
+    depth = 0
+    after_colon = False
+
+    def append(fragment):
+        phrase = fragment.strip()
+        # A roll order often includes names that are dictionary words (One, Blue, …).
+        roster = (depth and PLAYER_LIST.fullmatch(phrase) and
+                  (after_colon or sum(name.strip()[0].isupper() for name in phrase.split(",")) >= 2))
+        if (roster or not any(char.isalpha() for char in phrase)
+                or re.fullmatch(r"(?:https?://|www\.)\S+|[\w.%+-]+@[\w.-]+\.[a-z]{2,}", phrase, re.I)):
+            parts.append(fragment)
+            return
+        left = len(fragment) - len(fragment.lstrip())
+        slots.append(len(parts) + 1)
+        parts.extend((fragment[:left], phrase, fragment[left + len(phrase):]))
+
+    start = 0
+    for tag in GAME_TAG.finditer(text):
+        fragment = text[start:tag.start()]
+        append(fragment)
+        parts.append(tag[0])
+        after_colon = fragment.rstrip().endswith(":")
+        if tag["value"] or tag["short"]:
+            depth += 1
+        elif tag[0].startswith("</"):
+            depth = max(0, depth - 1)
+        start = tag.end()
+    append(text[start:])
+    phrases = [parts[i] for i in slots]
+    results = translate(phrases) if batch and len(slots) > 1 else [translate(p) for p in phrases]
+    for slot, translated in zip(slots, results, strict=True):
         if not translated or not translated.strip():
             raise ValueError("La traduction est vide ou commence par une commande du jeu.")
-        return translated
-
-    translated = []
-    start = 0
-    for sprite in SPRITE.finditer(text):
-        if phrase := text[start:sprite.start()].strip():
-            translated.append(translate_part(phrase))
-        translated.append(sprite[0])
-        start = sprite.end()
-    if phrase := text[start:].strip():
-        translated.append(translate_part(phrase))
-    return compact(" ".join(translated))
+        parts[slot] = translated.strip()
+    return compact("".join(parts))
 
 
-def outgoing(text, translate):
+def outgoing(text, translate, *, batch=False):
     text = compact(text)
     if not text:
         raise ValueError("Écris un message ou ajoute un émoji.")
@@ -128,7 +191,8 @@ def outgoing(text, translate):
         text = text[4:]
     elif text.startswith("/"):
         raise ValueError("Commandes prises en charge : /me et /roll.")
-    result = with_sprites(text, translate)
-    if not result or result.startswith("/"):
+    result = with_sprites(text, translate, batch=batch)
+    visible = COLOR.sub("", result).strip()
+    if not visible or visible.startswith("/"):
         raise ValueError("La traduction est vide ou commence par une commande du jeu.")
     return "/me " + result if emote else result

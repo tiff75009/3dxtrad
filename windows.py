@@ -1,6 +1,6 @@
 import ctypes
 from ctypes import wintypes as W
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
 user = ctypes.WinDLL("user32", use_last_error=True)
@@ -93,7 +93,7 @@ def client(hwnd):
     return Rect(point.x, point.y, point.x + rectangle.right, point.y + rectangle.bottom)
 
 
-def process(hwnd):
+def process(hwnd, *, full_path=False):
     pid = W.DWORD()
     window_process(hwnd, ctypes.byref(pid))
     handle = open_process(0x1000, False, pid.value)
@@ -103,32 +103,56 @@ def process(hwnd):
         size = W.DWORD(32768)
         name = ctypes.create_unicode_buffer(size.value)
         if process_name(handle, 0, name, ctypes.byref(size)):
-            return PureWindowsPath(name.value).name.lower(), pid.value
+            return (name.value if full_path else PureWindowsPath(name.value).name.lower()), pid.value
     finally:
         close_handle(handle)
     return None
 
 
-def game_window():
+GAME_TITLES = {"3dxchat": "3DXChat", "match3d": "Match3D Reborn"}
+
+
+def matches_game(hwnd, game):
+    # Both Unity clients use 3DXChat.exe. Never use the launcher or select
+    # a different game just because it happens to be in the foreground.
+    if not hwnd or game not in GAME_TITLES:
+        return False
+    title = ctypes.create_unicode_buffer(256)
+    window_title(hwnd, title, len(title))
+    expected = GAME_TITLES[game].casefold()
+    if title.value.strip().casefold() != expected:
+        return False
+    identity = process(hwnd, full_path=True)
+    if not identity:
+        return False
+    exe = Path(identity[0])
+    if exe.name.lower() != "3dxchat.exe":
+        return False
+    try:
+        with (exe.parent / "3DXChat_Data" / "app.info").open(encoding="utf-8-sig") as info:
+            info.readline(256)
+            return info.readline(256).strip().casefold() == expected
+    except (OSError, UnicodeError):
+        return False
+
+
+def game_window(game="3dxchat", current=None):
     matches = []
     callback_type = ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
     enum_windows = api(user, "EnumWindows", W.BOOL, callback_type, W.LPARAM)
 
     @callback_type
     def collect(hwnd, _):
-        if is_visible(hwnd):
-            title = ctypes.create_unicode_buffer(256)
-            window_title(hwnd, title, len(title))
-            if title.value.casefold() == "3dxchat":
-                identity = process(hwnd)
-                if identity and identity[0] == "3dxchat.exe":
-                    matches.append(hwnd)
+        if is_visible(hwnd) and matches_game(hwnd, game):
+            matches.append(hwnd)
         return True
 
     enum_windows(collect, 0)
     active = foreground()
     if active in matches:
         return active
+    if current in matches:
+        return current
     return matches[0] if len(matches) == 1 else None
 
 

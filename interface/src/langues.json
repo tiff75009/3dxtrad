@@ -1,4 +1,13 @@
 {
+  "Jeu actif": ["Active game", "Juego activo", "Активная игра", "Gioco attivo", "Aktives Spiel"],
+  "Choisis un jeu disponible.": ["Select an available game.", "Elige un juego disponible.", "Выбери доступную игру.", "Scegli un gioco disponibile.", "Wähle ein verfügbares Spiel."],
+  "Attends la fin de l’action avant de changer de jeu.": [
+    "Wait for the current action to finish before switching games.",
+    "Espera a que termine la acción antes de cambiar de juego.",
+    "Дождись завершения действия, прежде чем менять игру.",
+    "Attendi la fine dell’azione prima di cambiare gioco.",
+    "Warte, bis die Aktion abgeschlossen ist, bevor du das Spiel wechselst."
+  ],
   "Action interrompue par un mouvement de souris.": [
     "Mouse input interrupted the action.",
     "El movimiento del ratón interrumpió la acción.",

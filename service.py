@@ -13,7 +13,7 @@ import windows as win
 from cache_traduction import TranslationCache
 from fournisseurs import OpenAIError, Settings, translate_openai
 from memoire_jeu import GameMemory, Message
-from messages_jeu import (is_roll_command, outgoing, preserve_reply_punctuation, style_local_reply,
+from messages_jeu import (display_text, is_roll_command, outgoing, preserve_reply_punctuation, style_local_reply,
                           translated_roll, with_sprites)
 from mises_a_jour import Updater
 from moteur import Translator, compact
@@ -203,6 +203,7 @@ class Service:
         self.last_view = None
         self.published_tabs = {}
         self.connecting = False
+        self.connection_cancel = threading.Event()
         self.reconnect_after = 0.0
         self.pending = None
         self.translating_reply = None
@@ -227,43 +228,56 @@ class Service:
         future = self.worker.submit(callback, *args)
         future.add_done_callback(lambda future: self.events.put(("done", future)))
 
-    def connect(self, hwnd):
-        source = GameMemory(hwnd)
+    def connect(self, hwnd, game, cancelled):
+        source = None
         try:
-            if source.locate(self.cancelled):
-                return ("connected", source)
+            if not cancelled.is_set() and win.matches_game(hwnd, game):
+                source = GameMemory(hwnd)
+                if source.locate(cancelled) and not cancelled.is_set():
+                    return ("connected", source, cancelled)
         except BaseException:
-            source.close()
-            raise
-        source.close()
-        return ("connected", None)
+            if source:
+                source.close()
+            if not cancelled.is_set():
+                raise
+        else:
+            if source:
+                source.close()
+        return ("connected", None, cancelled)
+
+    def detach(self):
+        self.connection_cancel.set()
+        self.connection_cancel = threading.Event()
+        self.connecting = False
+        if self.source:
+            self.source.close()
+        self.source = self.hwnd = self.snapshot = None
+        self.emojis_sent = False
+        self.tabs.clear()
+        self.open_keys.clear()
+        self.live_tabs.clear()
+        self.closed_tabs.clear()
+        self.last_live_tab = self.active_tab_rect = None
+        self.reopen_mouse_down = False
+        self.own_id = self.live_blocked = ""
+        self.reconnect_after = 0.0
+        self.last_view = None
+        self.published_tabs.clear()
 
     def find_game(self):
-        if self.connecting or self.pending or self.sending or self.profile:
+        if self.pending or self.sending or self.profile or self.translating_reply or self.receipts:
             return
-        hwnd = win.game_window()
-        if hwnd is None and self.hwnd and win.is_window(self.hwnd):
-            hwnd = self.hwnd
+        game = self.settings.game
+        hwnd = win.game_window(game, self.hwnd)
         changed = self.hwnd != hwnd
         if changed:
-            if self.source:
-                self.source.close()
-                self.source = None
+            self.detach()
             self.hwnd = hwnd
-            self.snapshot = None
-            self.emojis_sent = False
-            self.tabs.clear()
-            self.open_keys.clear()
-            self.live_tabs.clear()
-            self.reopen_mouse_down = False
-            self.active_tab_rect = None
-            self.own_id = ""
-            self.reconnect_after = 0.0
             self.publish()
-        if hwnd and self.source is None and time.monotonic() >= self.reconnect_after:
+        if hwnd and not self.connecting and self.source is None and time.monotonic() >= self.reconnect_after:
             self.connecting = True
             emit("notice", text="Connexion à 3DXChat…")
-            self.job(self.connect, hwnd)
+            self.job(self.connect, hwnd, game, self.connection_cancel)
         elif changed and not hwnd:
             emit("notice", text="Ouvre 3DXChat et rejoins une room.")
 
@@ -365,7 +379,7 @@ class Service:
                 stable_messages = [msg for msg in new if msg.kind != "roll" and not msg.provisional
                                    and msg.sender and (not self.own_id or msg.sender == self.own_id)]
                 if stable_messages:
-                    tab.sent_source.update(self.cache.load_sent(key, stable_messages))
+                    tab.sent_source.update(self.cache.load_sent(self.settings.channel_key(key), stable_messages))
             except (OSError, sqlite3.Error):
                 self.cache_warning()
             if promoted:
@@ -384,6 +398,7 @@ class Service:
 
     def translation_namespace(self, channel):
         direction = self.incoming_direction(channel)
+        channel = self.settings.channel_key(channel)
         return channel if direction == "en-fr" else (channel, direction)
 
     def reset_language_pair(self, key, tab):
@@ -455,6 +470,9 @@ class Service:
         if source == target:
             return text
         translated = self.translate(text, f"{source}-{target}", settings, self.engine, outgoing=True)
+        if isinstance(text, list):
+            return [preserve_reply_punctuation(src, dst, settings.reply_tone)
+                    for src, dst in zip(text, translated, strict=True)]
         if settings.provider == "local" and target == "en":
             translated = style_local_reply(translated, settings.reply_tone)
         return preserve_reply_punctuation(text, translated, settings.reply_tone)
@@ -468,7 +486,7 @@ class Service:
         tab.sent_source.update((msg.key, text) for msg, text in messages)
         tab.revision += 1
         try:
-            self.cache.save_sent(key, messages)
+            self.cache.save_sent(self.settings.channel_key(key), messages)
         except (OSError, sqlite3.Error):
             self.cache_warning()
 
@@ -496,7 +514,8 @@ class Service:
             try:
                 if msg.text not in translations:
                     translations[msg.text] = with_sprites(
-                        msg.text, lambda phrase: self.translate(phrase, direction, settings, self.live_engine))
+                        msg.text, lambda phrase: self.translate(phrase, direction, settings, self.live_engine),
+                        batch=settings.provider == "openai")
                 outcomes.append((msg, translations[msg.text], None))
             except (RuntimeError, ValueError, OSError) as exc:
                 outcomes.append((msg, "", exc))
@@ -548,13 +567,14 @@ class Service:
                     rows[mid] = row
                     if old_rows.get(mid) != row:
                         author, stamp, text, kind, translation, received = row[:6]
-                        payload = {"id": mid, "author": author, "time": stamp, "text": text,
+                        payload = {"id": mid, "author": author, "time": stamp, "text": display_text(text),
                                    "kind": kind, "incoming": received,
-                                   "translation": translation}
+                                   "translation": display_text(translation)}
                         if quotable:
                             payload["quotable"] = True
                         if quote:
-                            payload["quote"] = {"author": quote.author, "time": quote.time, "text": quoted_text}
+                            payload["quote"] = {"author": quote.author, "time": quote.time,
+                                                "text": display_text(quoted_text)}
                         changed_rows.append(payload)
                 update["messages"] = changed_rows
                 if not same_tab:
@@ -597,6 +617,12 @@ class Service:
 
     def process(self, command):
         action = command.get("action")
+        if action not in ("settings", "check_update", "download_update") and (
+                command.get("game", self.settings.game) != self.settings.game
+                or command.get("window", self.hwnd or 0) != (self.hwnd or 0)):
+            if action in ("send", "commit"):
+                emit("failed", text="Le canal a changé. Ton brouillon est conservé.")
+            return
         if action == "profile":
             self.request_profile(command.get("key"), command.get("id"), command.get("panel", 0))
             return
@@ -625,6 +651,10 @@ class Service:
                     self.reopen_mouse_down = False
             return
         if action == "settings":
+            switching = command.get("game", self.settings.game) != self.settings.game
+            if switching and (self.pending or self.sending or self.profile or self.translating_reply or self.receipts):
+                emit("settings_error", text="Attends la fin de l’action avant de changer de jeu.")
+                return
             try:
                 settings = self.settings.update(command)
             except (RuntimeError, ValueError, OSError) as exc:
@@ -632,6 +662,14 @@ class Service:
                 return
             previous = self.settings
             self.settings = settings
+            if switching:
+                self.detach()
+                emit("settings", saved=True, **settings.public())
+                self.publish()
+                self.find_game()
+                if not self.hwnd:
+                    emit("notice", text="Ouvre 3DXChat et rejoins une room.")
+                return
             for key, tab in (self.live_tabs | self.tabs).items():
                 if settings.language != previous.language or settings.partner_for(key) != previous.partner_for(key):
                     self.reset_language_pair(key, tab)
@@ -764,7 +802,8 @@ class Service:
 
         def translate_draft():
             try:
-                translated = outgoing(text, lambda phrase: self.translate_reply(phrase, settings))
+                translated = outgoing(text, lambda phrase: self.translate_reply(phrase, settings),
+                                      batch=settings.provider == "openai")
             except (RuntimeError, ValueError, OSError) as exc:
                 return "reply_error", reply, str(exc)
             return "reply", destination, translated, reply, source_text
@@ -773,6 +812,10 @@ class Service:
 
     def finish_job(self, result):
         if result[0] == "connected":
+            if result[2] is not self.connection_cancel:
+                if result[1]:
+                    result[1].close()
+                return
             self.connecting = False
             self.source = result[1]
             self.reconnect_after = time.monotonic() + 5.0
@@ -842,6 +885,7 @@ class Service:
         tab = self.tabs.get(key)
         return (tab is not None and tab is reply.target_tab and tab.available and key in self.open_keys
                 and self.hwnd == reply.hwnd
+                and win.matches_game(self.hwnd, self.settings.game)
                 and self.incoming_direction(key) == reply.direction)
 
     def request_profile(self, key, message_id, panel=0):
@@ -879,7 +923,7 @@ class Service:
             if (request.step == "locate" and active != hwnd and active in (None, 0, request.panel)
                     and now < request.deadline - 1.0):
                 return
-            frame = win.client(hwnd) if self.source and active == hwnd else None
+            frame = win.client(hwnd) if self.source and active == hwnd and win.matches_game(hwnd, self.settings.game) else None
             if not frame:
                 raise RuntimeError("3DXChat doit être au premier plan pour ouvrir un profil.")
             if request.step == "locate" and win.mouse_held() and now < request.deadline - 1.0:
@@ -1144,6 +1188,7 @@ class Service:
             if self.sending:
                 self.sending.reply.pointer.restore()
             self.cancelled.set()
+            self.connection_cancel.set()
             if self.hotkey_thread:
                 win.post_message(self.hotkey_thread, 0x0012, 0, 0)
             self.worker.shutdown(wait=False, cancel_futures=True)

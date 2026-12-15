@@ -5,6 +5,7 @@ from contextlib import closing
 from itertools import batched
 
 from fournisseurs import CONFIG, dpapi
+from messages_jeu import color_tags
 
 
 class TranslationCache:
@@ -19,7 +20,15 @@ class TranslationCache:
         return hashlib.sha256(original).digest()
 
     def load(self, partner, messages):
-        return self._load(partner, messages, self.key, "translations")
+        # Older engines sometimes translated the tags too. Keep usable cached
+        # translations, but never let broken markup replace a colored original.
+        messages = list(messages)
+        found = self._load(partner, messages, self.key, "translations")
+        if found:
+            for msg in messages:
+                if msg.key in found and color_tags(msg.text) != color_tags(found[msg.key]):
+                    del found[msg.key]
+        return found
 
     @staticmethod
     def sent_key(partner, message):

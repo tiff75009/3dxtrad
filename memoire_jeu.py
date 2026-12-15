@@ -191,8 +191,16 @@ class GameMemory:
         }
 
     def locate(self, cancelled):
-        # Find the loaded class by name and validate its field table, without session addresses.
         regions = sorted(self.regions(), key=lambda entry: (entry[1] > 4_000_000, entry[0]))
+        # A long session can occupy many GB. Try the first matching names
+        # immediately, keeping the complete search if they were duplicates.
+        if self._locate(regions, cancelled, first_only=True):
+            return True
+        if cancelled.is_set():
+            return False
+        return self._locate(regions, cancelled, first_only=False)
+
+    def _locate(self, regions, cancelled, first_only):
         names = {b"\0NewChatManager\0": set(), b"\0GraphicRegistry\0": set()}
         for base, block in self.chunks(regions, 256):
             if cancelled.is_set():
@@ -202,6 +210,10 @@ class GameMemory:
                 while start >= 0:
                     addresses.add(base + start + 1)
                     start = block.find(marker, start + len(marker))
+            if first_only and all(names.values()):
+                break
+        else:
+            first_only = False
         checks = (
             (b"\0NewChatManager\0", "manager_class", {b"_chatContent": 0x100, b"_inputField": 0x70}),
             (b"\0GraphicRegistry\0", "graphics_registry", {b"m_Graphics": 0x10}),
@@ -220,6 +232,8 @@ class GameMemory:
                     del remaining[attr]
             if not remaining:
                 break
+        if first_only and remaining:
+            return False
         if self.manager_class:
             return True
         raise LayoutError("Cette version du client ne présente pas la structure de chat reconnue.")

@@ -5,8 +5,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from cache_traduction import TranslationCache
-from fournisseurs import Settings, translate_openai
+from fournisseurs import OpenAIError, Settings, translate_openai
 from memoire_jeu import Conversation, Message, QuotedMessage
+from messages_jeu import display_text, outgoing, with_sprites
 from reponse import Reply
 from service import SendReceipt, Service, Tab, merge_history
 from windows import Rect
@@ -22,6 +23,10 @@ def conversation(key="recipient", messages=()):
 
 class ChatTests(unittest.TestCase):
     def setUp(self):
+        # The synthetic window handle in this fixture is not a real Windows client.
+        client = patch("service.win.matches_game", return_value=True)
+        client.start()
+        self.addCleanup(client.stop)
         self.service = Service.__new__(Service)
         self.service.hwnd = 1
         self.service.own_id = "self"
@@ -58,6 +63,106 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(kwargs, {"outgoing": True})
         self.assertEqual(self.service.translate_reply("Ciao", Settings(language="it", partner_language="it")), "Ciao")
         translated.assert_called_once()
+
+    def test_colors_are_scoped_and_malformed_text_is_not_lost(self):
+        body = 'A<CoLoR="#33f098">Б<#f00>猫</color>🙂</color>!<color=blue>test</COLOR>'
+        self.assertEqual(display_text(body), [
+            (None, "A"), ("#33f098", "Б"), ("#f00", "猫"), ("#33f098", "🙂"),
+            (None, "!"), ("#0000ff", "test"),
+        ])
+        self.assertEqual(display_text("<color=#11223380>alpha"), [("#11223380", "alpha")])
+        for plain in ("3 < 5 > 1", "<3", "</color>", "<color=#12345>Hi</color>",
+                      "<color=#zzzzzz>Hi</color>", '<sprite name="heart">', None):
+            self.assertEqual(display_text(plain), plain)
+
+    @patch("service.emit")
+    def test_colored_roll_order_translates_the_caption_and_updates_the_quote(self, emit):
+        names = "luna, one, star, blue, sky, seven"
+        body = f"Roll order: <color=#33f098>{names}</color>"
+        msg = Message(("emote",), "Ari", body, "11:03", None, "recipient", "emote")
+        quote = QuotedMessage(msg.key, msg.author, body, msg.time)
+        reply = Message(("reply",), "Moi", "OK", "11:03", None, "self", quote=quote)
+        self.tab.history = [msg, reply]
+        self.service.update_live = Mock()
+        self.service.cache = Mock()
+        self.service.live_engine = Mock()
+        self.service.live_engine.translate.return_value = "Ordre de lancer :"
+        self.service.publish()
+        raw = emit.call_args.kwargs["tabs"][0]["messages"][0]["text"]
+        self.assertEqual(raw, [(None, "Roll order: "), ("#33f098", names)])
+        self.service.finish_job(self.service.translate_live("recipient", self.tab, self.tab.token,
+                                                           [msg], self.service.settings, "en-fr"))
+        self.service.live_engine.translate.assert_called_once_with("Roll order:", "en-fr")
+        rows = emit.call_args.kwargs["tabs"][0]["messages"]
+        self.assertEqual(rows[0]["translation"], [(None, "Ordre de lancer : "), ("#33f098", names)])
+        self.assertEqual(rows[1]["quote"]["text"], rows[0]["translation"])
+        self.assertEqual(rows[0]["kind"], "emote")
+        self.assertEqual(msg.text, body)
+
+    def test_repeated_custom_sprite_never_goes_to_the_translator(self):
+        icon = '<sprite name="bra2">'
+        source = f"{icon} Steal n gain one item back {icon}"
+        translate = Mock(return_value="Vole et récupère un objet")
+        for batch in (True, False):
+            translate.reset_mock()
+            self.assertEqual(with_sprites(source, translate, batch=batch),
+                             f"{icon} Vole et récupère un objet {icon}")
+            translate.assert_called_once_with("Steal n gain one item back")
+            self.assertEqual(outgoing(icon + icon, translate, batch=batch), icon + icon)
+            self.assertEqual(translate.call_count, 1)
+
+    def test_color_boundaries_preserve_punctuation_commands_and_sprites(self):
+        original = '/me <color=red>hey</color>!<sprite name="heart"> <#abc>yes</color>.'
+        translated = '/me <color=red>salut</color>!<sprite name="heart"> <#abc>oui</color>.'
+        self.assertEqual(outgoing(original, {"hey": "salut", "yes": "oui"}.__getitem__), translated)
+        for text in ("<color=red>/roll</color>", "<color=red> </color>"):
+            with self.assertRaises(ValueError):
+                outgoing(text, lambda phrase: phrase)
+        self.assertEqual(with_sprites("<color=#abc>1, 2, 3</color>", None), "<color=#abc>1, 2, 3</color>")
+
+    @patch("fournisseurs.urllib.request.urlopen")
+    def test_multicolor_openai_message_uses_one_request_without_tags(self, send):
+        settings = Settings(provider="openai")
+        self.service.live_engine = None
+        self.service.engine = None
+        response = send.return_value.__enter__.return_value
+        response.read.return_value = json.dumps({
+            "status": "completed", "output": [{"type": "message",
+                "content": [{"type": "output_text", "text": '["Hello", "world"]'}]}],
+        }).encode()
+        body = 'Salut <color=#aabbcc>monde</color>!'
+        expected = 'Hello <color=#aabbcc>world</color>!'
+        with patch.object(Settings, "key", return_value="test-key"):
+            msg = message(("one",), body, "recipient")
+            outcomes = self.service.translate_live("recipient", self.tab, 1, [msg], settings, "fr-en")[-1]
+            self.assertEqual(outcomes, [(msg, expected, None)])
+            send.assert_called_once()
+            payload = json.loads(send.call_args.args[0].data)
+            self.assertEqual(json.loads(payload["input"][1]["content"]), ["Salut", "monde"])
+            send.reset_mock()
+            self.assertEqual(outgoing("/me " + body, lambda p: self.service.translate_reply(p, settings),
+                                      batch=True), "/me " + expected)
+            send.assert_called_once()
+            for bad in ('["Hi"]', '["Hi", "<color=red>hello"]', "not json"):
+                response.read.return_value = json.dumps({
+                    "status": "completed", "output": [{"type": "message",
+                        "content": [{"type": "output_text", "text": bad}]}],
+                }).encode()
+                with self.assertRaises(OpenAIError):
+                    self.service.translate_reply(["Salut", "monde"], settings)
+
+    def test_reopening_preserves_colored_cache_and_ignores_damaged_old_tags(self):
+        msg = message(("original",), "<color=#33f098>Hello</color>")
+        plain = message(("plain",), "Hi")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "translations.sqlite3"
+            cache = TranslationCache(path)
+            cache.save("peer", [(msg, "<couleur=#33f098>Salut</couleur>"), (plain, "Salut")])
+            self.assertEqual(TranslationCache(path).load("peer", [msg, plain]), {plain.key: "Salut"})
+            fixed = "<color=#33f098>Salut</color>"
+            cache.save("peer", [(msg, fixed)])
+            self.assertEqual(TranslationCache(path).load("peer", [msg, plain]),
+                             {msg.key: fixed, plain.key: "Salut"})
 
     def test_language_change_loads_only_the_new_pair_and_invalidates_active_work(self):
         self.tab.history = [message(("one",), "Hello", sender="recipient")]

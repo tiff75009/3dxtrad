@@ -2,7 +2,7 @@ use eframe::egui::*;
 use serde_json::json;
 
 use super::{
-    Appearance, BORDER, INK, Language, MUTED, OPENAI_MODELS, PINK, Panel, ReplyTone, TabSide,
+    Appearance, BORDER, Game, INK, Language, MUTED, OPENAI_MODELS, PINK, Panel, ReplyTone, TabSide,
     UpdateResult, UpdateState, VERSION, langue, rgb, text_on,
 };
 
@@ -423,6 +423,11 @@ impl Panel {
                         match self.settings_page {
                             Page::Interface => {
                                 card(ui, |ui| {
+                                    heading(ui, language.text("Jeu actif"));
+                                    segments(ui, &mut form.game, [("3DXChat", Game::Chat), ("Match3D Reborn", Game::Match)]);
+                                });
+                                ui.add_space(5.0);
+                                card(ui, |ui| {
                                     heading(ui, language.text("Ma langue"));
                                     let width = ui.available_width();
                                     langue::select(ui, "my_language", &mut form.language, width);
@@ -552,7 +557,7 @@ impl Panel {
             self.close_settings();
         } else if save {
             let form = self.settings_form.as_ref().expect("settings open");
-            let command = json!({"action": "settings", "provider": form.provider, "model": form.model,
+            let command = json!({"action": "settings", "game": form.game, "provider": form.provider, "model": form.model,
                                 "api_key": self.api_key, "forget_key": self.forget_key,
                                 "cloud_backlog": form.cloud_backlog, "tabs_side": form.tabs_side,
                                 "local_unread_flash": form.local_unread_flash,

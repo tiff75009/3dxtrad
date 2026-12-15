@@ -14,7 +14,9 @@ CHAT_WORDS = {
               "stp": "s'il te plaît", "svp": "s'il vous plaît", "bcp": "beaucoup"},
 }
 SHORTCUTS = {
-    "en-fr": {"hey": "Salut", "hi": "Salut", "hello": "Salut", "lol": "Mdr", "np": "Pas de souci"},
+    "en-fr": {"hey": "Salut", "hi": "Salut", "hello": "Salut", "lol": "Mdr", "np": "Pas de souci",
+              "roll order:": "Ordre de lancer :", "order to roll:": "Ordre de lancer :",
+              "turn order:": "Ordre de passage :"},
     "fr-en": {"coucou": "Hey", "salut": "Hi", "mdr": "Lol", "pas de souci": "No problem"},
 }
 
